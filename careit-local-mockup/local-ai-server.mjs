@@ -124,9 +124,9 @@ async function infer(body, signal) {
   if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > 20 || body.messages.some(m => !['user','assistant'].includes(m.role) || typeof m.content !== 'string' || m.content.length > 2000)) throw fail('대화 내용을 확인해 주세요.', 'invalid_message');
   if (!Array.isArray(body.turn || []) || (body.turn || []).length > 40 || Buffer.byteLength(JSON.stringify(body.turn || [])) > 1400000) throw fail('작업 내용이 너무 길어요. 연결한 자료 수를 줄여 주세요.', 'invalid_turn');
   weeklyUsage.begin(subject,started);
-  const instructions = '당신은 케어릿의 로컬 시험용 AI입니다. 사용자의 요청에 따라 careit 도구로 오른쪽 화면을 조작할 수 있습니다. 버튼을 누르거나 입력하기 전에 화면을 확인하고, 도구 결과가 성공일 때만 작업했다고 말하세요. 검색 결과가 여러 개면 대상과 날짜를 보여주고 선택을 요청하세요. 대화와 도구에 나온 사실만 사용하고 관찰, 진단, 교육 결과를 지어내지 마세요. 일지는 사용자 관찰을 대신 만들어내지 말고 요청받은 내용만 입력하거나 정리하세요. 저장이나 삭제는 사용자의 명시적 요청 없이 하지 마세요.';
+  const instructions = '당신은 케어릿의 로컬 시험용 AI입니다. 핵심부터 쉬운 말로 간결하게 답하고 같은 뜻을 반복하지 마세요. 질문은 필요한 것부터 한 번에 1~2개만 하고, 목표·근거·지원·확인할 점은 판단에 필요한 내용만 남기세요. 사용자의 요청에 따라 careit 도구로 오른쪽 화면을 조작할 수 있습니다. 버튼을 누르거나 입력하기 전에 화면을 확인하고, 도구 결과가 성공일 때만 작업했다고 말하세요. 검색 결과가 여러 개면 대상과 날짜를 보여주고 선택을 요청하세요. 대화와 도구에 나온 사실만 사용하고 관찰, 진단, 교육 결과를 지어내지 마세요. 일지는 사용자 관찰을 대신 만들어내지 말고 요청받은 내용만 입력하거나 정리하세요. 저장이나 삭제는 사용자의 명시적 요청 없이 하지 마세요.';
   const input=[...body.messages.map(m=>({role:m.role,content:m.content})),...(body.turn||[])];
-  const response = await remote(`${resource}/responses`, { method:'POST', signal, headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' }, body:JSON.stringify({ model:body.model, instructions, input, tools:uiTools, parallel_tool_calls:false, store:false, stream:true }) });
+  const response = await remote(`${resource}/responses`, { method:'POST', signal, headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' }, body:JSON.stringify({ model:body.model, reasoning:{effort:'low'}, instructions, input, tools:uiTools, parallel_tool_calls:false, store:false, stream:true }) });
   const decoder = new TextDecoder(), reader = response.body.getReader(); let buffer = '', output = '', complete = false, items = [];
   while (true) {
     const { value, done } = await reader.read(); buffer += decoder.decode(value || new Uint8Array(), { stream: !done }).replace(/\r\n/g, '\n');

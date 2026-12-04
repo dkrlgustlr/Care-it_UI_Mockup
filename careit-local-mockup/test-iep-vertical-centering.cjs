@@ -1,0 +1,10 @@
+const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=require('path'),assert=require('assert/strict');
+(async()=>{const b=await chromium.launch({channel:'chrome',headless:true}),p=await b.newPage({viewport:{width:1440,height:900}});try{
+ await p.goto(pathToFileURL(path.resolve('careit-mockup.html')).href+'#/iep');await p.locator('.iep-page').waitFor();if(await p.locator('#ai-dock').isVisible())await p.locator('.ai-dock-header button').click();await p.getByRole('button',{name:'양식 편집',exact:true}).click();
+ const cell=id=>p.locator(`[data-grid-cell="${id}"]`),group=cell('group:기본 정보'),label=cell('label:personal:sex'),value=cell('value:personal:sex');await value.locator('textarea').fill('가상 학생');
+ const handle=label.locator('[data-free-row]').first();await handle.scrollIntoViewIfNeeded();const r=await handle.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.mouse.move(r.x+r.width/2,r.y+r.height/2+70,{steps:4});await p.mouse.up();
+ for(const item of [group,label,value]){const td=await item.boundingBox(),text=await item.locator('textarea').boundingBox();assert(Math.abs(td.height-text.height)<2);assert(Math.abs((td.y+td.height/2)-(text.y+text.height/2))<3);}
+ await value.locator('textarea').fill('가상\n두 줄');const td=await value.boundingBox(),text=await value.locator('textarea').boundingBox();assert(Math.abs(td.height-text.height)<2);assert(Math.abs((td.y+td.height/2)-(text.y+text.height/2))<3);
+ const padding=await value.locator('textarea').evaluate(el=>({top:parseFloat(getComputedStyle(el).paddingTop),bottom:parseFloat(getComputedStyle(el).paddingBottom)}));assert(Math.abs(padding.top-padding.bottom)<1);
+ await p.mouse.click(td.x+20,td.y+td.height-10);assert(await value.locator('textarea').evaluate(el=>document.activeElement===el));await p.screenshot({path:'../tmp/iep-cell-vertical.png',animations:'disabled'});console.log('Cell coverage, vertical centering, multiline and lower edge click passed');
+ }finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});
