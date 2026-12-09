@@ -27,11 +27,11 @@ const {chromium}=require('playwright');
   await page.goto('http://127.0.0.1:8767/careit-mockup.html#/iep');
   await page.waitForFunction(()=>document.querySelector('[data-ai-local-controls]')?.hidden);
   await page.locator('[data-iew-id="current"]').click();
-  await page.getByLabel('강점',{exact:true}).fill('가상: 그림을 선택한다');
+  await page.getByLabel('강점 및 현행수준',{exact:true}).fill('가상: 그림을 선택한다');
   await page.locator('[data-iew-id="plan"]').click();
   await page.locator('#iew-longGoal').fill('가상: 원하는 활동을 표현한다');
   await page.locator('#iew-goal-text').fill('가상: 그림을 가리킨다');
-  async function menu(){await page.getByRole('button',{name:'AI 작성 도움'}).click();const choices=page.locator('.ai-chat-message.assistant').last();await choices.getByRole('button',{name:'5. 학기별 IEP',exact:true}).click();return page.locator('.ai-chat-message.assistant').last();}
+  async function menu(){const before=await page.locator('.ai-chat-message.assistant').count();await page.getByRole('button',{name:'AI 작성 도움'}).click();await page.waitForFunction(n=>document.querySelectorAll('.ai-chat-message.assistant').length>n,before);const menu=page.locator('.ai-chat-message.assistant').last();await menu.getByRole('button',{name:'4. 교육목표·지도계획',exact:true}).click();await page.waitForFunction(n=>document.querySelectorAll('.ai-chat-message.assistant').length>n+1,before);return page.locator('.ai-chat-message.assistant').last();}
   let m=await menu();
   for(const label of ['장기목적 찾기','목표 구체화하기','단기목표 나누기'])assert.equal(await m.getByRole('button',{name:label,exact:true}).count(),1);
   assert.equal(requests.length,0);

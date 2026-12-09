@@ -666,7 +666,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     return wantedPath===actualPath&&matches?{ok:true,message:`${saved}화면을 열었어요.`}:{ok:false,message:'화면을 열지 못했어요.'};
   }
   async function aiLocalTool(name,args,request){
-    const screen=$('#screen'),fields=()=>$$('input:not([type=hidden]):not([type=password]),textarea,select',screen).filter(el=>aiVisible(el)||(el.matches('select[hidden]')&&aiVisible(el.parentElement?.querySelector('.dropdown-trigger')||el)));
+    const screen=$('#screen'),fields=()=>$$('input:not([type=hidden]):not([type=password]),textarea,select',screen).filter(el=>!el.hasAttribute('data-stage-merged-control')&&(aiVisible(el)||(el.closest('[data-stage-merged-hidden]')&&aiVisible(el.closest('[data-stage-cell]')))||(el.matches('select[hidden]')&&aiVisible(el.parentElement?.querySelector('.dropdown-trigger')||el))));
     const fieldKey=el=>`${route}|${recipient}|${el.id}`;
     const iepContext=()=>route==='/iep'&&activeIep===semesterIep?semesterIep.assistanceContext():null;
     const assessment=()=>iepContext()?.section==='assessment';
@@ -768,7 +768,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const selectedGoal=selectedDomain?.goals.find(goal=>goal.id===context.activeGoalId);
     const hasCurrent=!!selectedDomain&&(hasValue(selectedDomain.strength)||hasValue(selectedDomain.needs));
     const hasGoal=hasValue(selectedGoal?.text),hasPurpose=hasValue(selectedDomain?.longGoal);
-    const hasPriorityEvidence=context.domains.some(domain=>hasValue(domain.strength)||hasValue(domain.needs))||context.sources.some(source=>hasValue(source.summary))||context.steps.find(step=>step.id==='meeting')?.fields.some(field=>hasValue(field.value))||context.steps.find(step=>step.id==='services')?.fields.some(field=>field.key==='family'&&hasValue(field.value));
+    const hasPriorityEvidence=context.domains.some(domain=>hasValue(domain.strength)||hasValue(domain.needs))||context.sources.some(source=>hasValue(source.summary))||context.steps.find(step=>step.id==='meeting')?.fields.some(field=>hasValue(field.value))||context.steps.find(step=>['placement','services'].includes(step.id))?.fields.some(field=>field.key==='family'&&hasValue(field.value));
     const activeStep=context.steps.find(step=>step.id===context.activeStepId);
     if(!activeStep||activeStep.id==='document'){aiReply('현재 화면에서는 제안할 작성 도움을 제공하지 않아요. 원하는 IEP 단계를 선택한 뒤 다시 눌러 주세요.');return;}
     const focusTasks=[
@@ -2705,7 +2705,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const tabs=['recipients','journal','report'],next=tabs.indexOf(recipientTab)+(dx<0?1:-1);
     if(next>=0&&next<tabs.length)$(`[data-recipient-tab="${tabs[next]}"]`)?.click();
   },{passive:true});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(e.target.closest?.('.iew-form-editing [data-free-personal-table]')?.querySelector('td.is-selected'))return;if(!aiEmbed&&!$('#ai-dock').hidden&&!popupPanel&&!$('dialog[open]')){e.preventDefault();e.stopImmediatePropagation();setAiDock(false,true);return;}if(!popupPanel&&matchMedia('(max-width:767px)').matches&&!$('.app-layout').classList.contains('mockup-nav-collapsed')){$('.app-layout').classList.add('mockup-nav-collapsed');syncSidebarButton();return;}if(popupPanel){e.preventDefault();e.stopImmediatePropagation();closePopups(true);return;}if(editing){setEditMode(false);toast('문구 편집을 마쳤어요.');}}},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(e.target.closest?.('.iew-plan-preview-dropdown[open]'))return;if(e.target.closest?.('.iew-form-editing [data-free-personal-table]')?.querySelector('td.is-selected'))return;if(!aiEmbed&&!$('#ai-dock').hidden&&!popupPanel&&!$('dialog[open]')){e.preventDefault();e.stopImmediatePropagation();setAiDock(false,true);return;}if(!popupPanel&&matchMedia('(max-width:767px)').matches&&!$('.app-layout').classList.contains('mockup-nav-collapsed')){$('.app-layout').classList.add('mockup-nav-collapsed');syncSidebarButton();return;}if(popupPanel){e.preventDefault();e.stopImmediatePropagation();closePopups(true);return;}if(editing){setEditMode(false);toast('문구 편집을 마쳤어요.');}}},true);
   $('#mockup-toggle').addEventListener('click',()=>{const panel=$('#mockup-panel');panel.hidden=!panel.hidden;$('#mockup-toggle').setAttribute('aria-expanded',String(!panel.hidden));});
   $('#mockup-edit-mode').addEventListener('change',e=>setEditMode(e.target.checked));
   $('#mockup-color').addEventListener('input',e=>{state.color=e.target.value;applyDesign();persist();});

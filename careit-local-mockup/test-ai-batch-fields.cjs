@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
- const page=await browser.newPage();let calls=0,results=[],mode='batch';
+ const page=await browser.newPage({viewport:{width:1600,height:900}});let calls=0,results=[],mode='batch';
   await page.route('**/careit-mockup.html',r=>r.fulfill({contentType:'text/html',body:fs.readFileSync('careit-mockup.html')}));
   await page.route('**/api/local-ai/**',r=>{
    const url=r.request().url();let result={};
@@ -18,7 +18,7 @@ const {chromium}=require('playwright');
   });
   await page.goto('http://127.0.0.1:8767/careit-mockup.html#/iep');
   await page.locator('[data-iew-id="plan"]').click();
-  await page.getByRole('link',{name:'케어릿 AI',exact:true}).click();
+  if(!(await page.locator('#ai-chat-input').isVisible()))await page.getByRole('link',{name:'케어릿 AI',exact:true}).click();
   await page.locator('#ai-chat-input').fill('단기목표와 평가 기준, 지도 상황과 지원 방법을 작성해줘');
   await page.locator('#ai-chat-input').press('Enter');
   await page.getByText('작성했어요.',{exact:true}).waitFor();
