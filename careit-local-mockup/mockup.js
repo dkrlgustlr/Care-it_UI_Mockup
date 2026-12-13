@@ -568,7 +568,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if (route === '/journals/new') {prepareJournal();if(!aiEmbed)restorePreviousAiJournalDraft();}
     if (route === '/iep') iep.mount($('.iep-page'),recipient);
     if (route === '/records') {recordTab=['journals','reports','trash'].includes(params.get('tab'))?params.get('tab'):'journals';updateRecordFilters(); renderRecords(); }
-    if (route === '/recipients') {if(['recipients','journal','report'].includes(params.get('tab')))recipientTab=params.get('tab');renderRecipients();}
+    if (route === '/recipients') {if(['recipients','journal','report','iep'].includes(params.get('tab')))recipientTab=params.get('tab');renderRecipients();}
     if (route === '/plans') preparePlans();
     if (route === '/coupons') prepareCoupons();
     if (route === '/notifications' && state.notificationsRead) { $$('.notification-list .unread').forEach(x => x.classList.remove('unread')); $$('[data-action="read-notification"]').forEach(x => x.remove()); }
@@ -771,18 +771,18 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const hasPriorityEvidence=context.domains.some(domain=>hasValue(domain.strength)||hasValue(domain.needs))||context.sources.some(source=>hasValue(source.summary))||context.steps.find(step=>step.id==='meeting')?.fields.some(field=>hasValue(field.value))||context.steps.find(step=>['placement','services'].includes(step.id))?.fields.some(field=>field.key==='family'&&hasValue(field.value));
     const activeStep=context.steps.find(step=>step.id===context.activeStepId);
     if(!activeStep||activeStep.id==='document'){aiReply('현재 화면에서는 제안할 작성 도움을 제공하지 않아요. 원하는 IEP 단계를 선택한 뒤 다시 눌러 주세요.');return;}
-    const focusTasks=[
+    const focusTasks=context.schoolLevel?[]:[
       {kind:'priority',label:'장기목적 찾기',available:!!hasPriorityEvidence,request:'자료를 바탕으로 아이에게 우선 필요한 장기목적의 방향을 비교하도록 도와줘. 장기목적 문장은 교사가 직접 작성해.'},
       {kind:'specific',label:'목표 구체화하기',available:hasGoal,request:'선택한 단기목표가 관찰하고 기록할 수 있게 구체화하도록 도와줘.'},
       {kind:'sequence',label:'단기목표 나누기',available:hasPurpose&&hasCurrent,request:'선택한 장기목적을 현재 수준에 맞는 단기목표로 나누고 순서를 검토해 줘.'}
     ].filter(task=>activeStep.id==='plan'||(activeStep.id==='current'&&task.kind==='priority')).map(task=>({...aiButton(task.label,'iep-suggestion',{planId:context.planId,revision:context.revision,step:activeStep.id,request:task.request,contextKey:key,kind:task.kind}),group:task.available?'현재 자료로 도움 가능':'추가 정보가 필요해요'}));
-    const items=[...focusTasks,...context.steps.filter(step=>step.id===activeStep.id&&step.id!=='plan').map(step=>{
+    const items=[...focusTasks,...context.steps.filter(step=>step.id===activeStep.id&&(context.schoolLevel||step.id!=='plan')).map(step=>{
       const values=[...step.fields,...step.customFields].some(field=>hasValue(field.value));
       let available=values;
       if(['personal','placement','services','current','meeting'].includes(step.id))available=relevantReports.length>0;
       if(step.id==='plan')available=values||relevantReports.length>0||context.steps.find(item=>item.id==='current')?.fields.some(field=>hasValue(field.value));
       if(step.id==='assessment')available=!!selectedDomain&&selectedDomain.goals.some(goal=>goal.id===context.activeGoalId&&hasValue(goal.text));
-      const task=step.id==='assessment'?'평가 계획': '내용';
+      const task=step.id==='assessment'?'평가 계획':context.schoolLevel&&step.id==='plan'?'학기목표 및 지도계획':'내용';
       const label=available?`${step.title} ${task} 도움`:`${step.title} ${task}에 필요한 정보 확인`;
       const request=step.id==='assessment'?`“${step.title}”의 목표를 바탕으로 평가 방법과 기준을 계획하는 데 도움을 줘. 목표 달성 여부나 수행 결과는 판단하지 말고 필요한 정보가 없으면 질문해 줘.`:available?`“${step.title}” 단계의 입력 내용과 관련 자료를 근거로 작성에 도움이 되는 내용을 정리해 줘. 실제 기록에 없는 사실은 만들지 말고 정보가 부족하면 알려줘.`:`“${step.title}” 단계의 제목과 항목을 살펴보고 작성에 필요한 정보를 하나씩 물어봐. 제목 뜻이 불분명하면 의미부터 확인하고 내용을 지어내지 마.`;
       return {...aiButton(label,'iep-suggestion',{planId:context.planId,revision:context.revision,step:step.id,request,contextKey:key}),group:available?'현재 자료로 도움 가능':'추가 정보가 필요해요'};
@@ -2056,12 +2056,30 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     renderRecentVisits();
     registerEdits();
   }
+  function renderIepLibrary(content){
+    const people=state.recipients.map((r,i)=>({r,i})).filter(({r})=>!r.deleted);
+    const cards=Object.entries(semesterIep.templates).map(([id,title])=>{
+      const count=people.filter(({i})=>semesterIep.selectedTemplate(i)===id).length;
+      const level=state.iep.personalTemplates?.[id]?.level||id;
+      const summary=level==='k'?'유특 · 5단계':level==='e'?'초특 · 7단계':level==='s'?'중특 · 7단계':'기본 양식 선택 전';
+      return `<article class="card template-library-card"><div class="template-library-content"><h3>${escapeHTML(title)}</h3><p>${summary}</p><p>관리대상 ${count}명 연결됨</p></div><button class="button secondary" type="button" data-open-iep="${id}" aria-label="${escapeHTML(title)} 편집">편집</button></article>`;
+    });
+    content.innerHTML=`<section class="template-library" aria-labelledby="iep-templates-title"><h2 id="iep-templates-title">IEP 템플릿</h2><div class="template-library-grid">${cards.join('')}</div></section>`;
+    content.querySelectorAll('[data-open-iep]').forEach(button=>button.onclick=()=>{
+      const id=button.dataset.openIep;
+      semesterIep.prepareTemplate(id,base=>{
+        content.innerHTML='<section class="iep-page"></section>';
+        semesterIep.mount(content.firstElementChild,-1,{id,base,close:()=>renderIepLibrary(content)});
+      },true);
+    });
+  }
   function renderRecipients() {
     const content=$('[data-recipient-content]');
     const active=state.recipients.filter(r=>r.active&&!r.deleted).length,limit=mockupRecipientCapacity(state,currentDate());
     $$('[data-recipient-tab]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.recipientTab===recipientTab)));
     if(recipientTab==='recipients'){
-      content.innerHTML=`<div class="recipient-list-heading"><h2>관리대상 <span>${active}/${limit}명 활성</span></h2><button class="button primary add-recipient-button" type="button" data-action="add-recipient" ${active>=limit?'disabled title="현재 요금제의 관리대상 한도에 도달했어요"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>관리대상 추가</button></div>${active>limit?`<div class="recipient-limit-notice"><div class="recipient-limit-copy"><strong>계속 이용할 관리대상을 선택해 주세요</strong><p>현재 요금제에서는 ${limit}명까지 이용할 수 있어요. 선택하지 않은 대상의 기록은 보관돼요.</p></div><button class="button secondary" type="button" data-action="choose-active-recipients">관리대상 선택</button></div>`:''}<div class="recipient-grid recipient-memo-grid">${state.recipients.map((r,i)=>{const templateName=state.journalTemplates[r.templateIndex||0]?.name||'일지 템플릿 1',reportName=state.reportTemplates[i]||'누리과정';return r.deleted?'':`<article class="card recipient-memo-card${r.active?'':' is-inactive'}"><header class="recipient-memo-card-heading"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${r.active?'':'<span class="recipient-card-status">비활성화</span>'}<button class="button secondary" type="button" data-action="edit-recipient-card" data-index="${i}" aria-label="${escapeHTML(r.name)} 편집">편집</button></header><dl class="recipient-memo-card-info"><div><dt>일지 템플릿</dt><dd title="${escapeHTML(templateName)}">${escapeHTML(templateName)}</dd></div><div><dt>리포트 템플릿</dt><dd title="${escapeHTML(reportName)}">${escapeHTML(reportName)}</dd></div></dl></article>`}).join('')}</div>`;
+      content.innerHTML=`<div class="recipient-list-heading"><h2>관리대상 <span>${active}/${limit}명 활성</span></h2><button class="button primary add-recipient-button" type="button" data-action="add-recipient" ${active>=limit?'disabled title="현재 요금제의 관리대상 한도에 도달했어요"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>관리대상 추가</button></div>${active>limit?`<div class="recipient-limit-notice"><div class="recipient-limit-copy"><strong>계속 이용할 관리대상을 선택해 주세요</strong><p>현재 요금제에서는 ${limit}명까지 이용할 수 있어요. 선택하지 않은 대상의 기록은 보관돼요.</p></div><button class="button secondary" type="button" data-action="choose-active-recipients">관리대상 선택</button></div>`:''}<div class="recipient-grid recipient-memo-grid">${state.recipients.map((r,i)=>{const templateName=state.journalTemplates[r.templateIndex||0]?.name||'일지 템플릿 1',reportName=state.reportTemplates[i]||'누리과정';return r.deleted?'':`<article class="card recipient-memo-card${r.active?'':' is-inactive'}"><header class="recipient-memo-card-heading"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${r.active?'':'<span class="recipient-card-status">비활성화</span>'}<button class="button secondary" type="button" data-action="edit-recipient-card" data-index="${i}" aria-label="${escapeHTML(r.name)} 편집">편집</button></header><dl class="recipient-memo-card-info"><div><dt>일지 템플릿</dt><dd title="${escapeHTML(templateName)}">${escapeHTML(templateName)}</dd></div><div><dt>리포트 템플릿</dt><dd title="${escapeHTML(reportName)}">${escapeHTML(reportName)}</dd></div><div><dt>IEP 템플릿</dt><dd>${escapeHTML(semesterIep.templates[semesterIep.selectedTemplate(i)])}</dd></div></dl></article>`}).join('')}</div>`;
+    }else if(recipientTab==='iep'){renderIepLibrary(content);
     }else if(recipientTab==='journal'){
       content.innerHTML=`<section class="template-library" aria-labelledby="journal-templates-title"><h2 id="journal-templates-title">일지 템플릿</h2><div class="template-library-grid">${state.journalTemplates.map((template,index)=>{const users=state.recipients.filter(r=>!r.deleted&&(r.templateIndex||0)===index).length;return `<article class="card template-library-card"><div class="template-library-content"><h3 title="${escapeHTML(template.name)}">${escapeHTML(template.name)}</h3><p>퀵체크 항목 ${template.quickChecks}개</p><p>관리대상 ${users}명 연결됨</p></div><button class="button secondary" type="button" data-action="journal-template-edit" data-index="${index}" aria-label="${escapeHTML(template.name)} 편집">편집</button></article>`;}).join('')}</div></section>`;
     }else{
@@ -2129,6 +2147,10 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     recipientFormReplaceConfirmed=false;
     const r=index===null?{}:state.recipients[index];
     $('#recipient-form').reset();
+    const iepButton=$('#recipient-iep-template');
+    iepButton.dataset.value=semesterIep.selectedTemplate(index);
+    $('span',iepButton).textContent=semesterIep.templates[iepButton.dataset.value];
+    iepButton.setAttribute('aria-label',index===null?'새 대상 IEP 템플릿':'IEP 템플릿');
     $('#recipient-form-title').textContent=index===null?'관리대상 추가하기':'관리대상 수정';
     $('#recipient-form button[type=submit]').textContent=index===null?'추가하기':'저장하기';
     $('#recipient-name').value=r.name||'';
@@ -2142,7 +2164,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     recipientFormSnapshot=recipientFormValues();updateRecipientFormSave();
     const modal=$('.recipient-form-dialog');modal.oncancel=e=>{e.preventDefault();closeRecipientForm();};modal.showModal();$('#recipient-name').focus();
   }
-  function recipientFormValues(){return JSON.stringify([$('#recipient-name').value,$('#recipient-journal-template').dataset.value,$('#recipient-report-template').dataset.value]);}
+  function recipientFormValues(){return JSON.stringify([$('#recipient-name').value,$('#recipient-journal-template').dataset.value,$('#recipient-report-template').dataset.value,$('#recipient-iep-template').dataset.value]);}
   function closeRecipientForm(){const modal=$('.recipient-form-dialog');if(recipientFormValues()!==recipientFormSnapshot)confirmClose(()=>$('#recipient-form').requestSubmit(),()=>modal.close());else modal.close();}
   function updateRecipientFormSave(){const button=$('#recipient-form button[type=submit]');if(button)button.disabled=editingRecipient!==null&&recipientFormValues()===recipientFormSnapshot;}
   function showRecipient(index) {
@@ -2225,6 +2247,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(kind==='time-period')choices=['오전','오후'].map(label=>({label,value:label}));
     else if(kind==='journal-templates'||kind==='configuration-templates')choices=state.journalTemplates.map((template,value)=>({label:template.name,value}));
     else if(kind==='recipient-form-journal')choices=state.journalTemplates.map((template,value)=>({label:template.name,value}));
+    else if(kind==='recipient-form-iep')choices=Object.entries(semesterIep.templates).map(([value,label])=>({value,label}));
     else if(kind==='recipient-form-report')choices=LIVE_SCORING.map((template,i)=>state.reportTemplateConfigs?.[i]?.title||template.title).map(label=>({label,value:label}));
     else if(kind==='score-domains')choices=scoreDraft.domains.map((domain,value)=>({label:domain.name||'이름 없는 영역',value}));
     else if(kind==='report-templates'||kind==='score-templates')choices=LIVE_SCORING.map((template,value)=>({label:state.reportTemplateConfigs?.[value]?.title||template.title,value}));
@@ -2238,7 +2261,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       menu.style.width=menu.style.minWidth;
     }
     choices.forEach((choice,i)=>{
-      const selected=kind==='recipients'?(route==='/records'&&params.get('recipient')==='all'?choice.value==='all':choice.value===recipient):kind==='record-types'?choice.value===recordTab:kind==='journal-templates'?choice.value===(state.recipients[recipient].templateIndex||0):kind==='saved-journals'?String(choice.value)===params.get('entry'):kind==='recipient-form-journal'||kind==='recipient-form-report'?String(choice.value)===button.dataset.value:kind==='iep-select'?choice.value===document.getElementById(button.dataset.iepSelect)?.value:choice.label===button.textContent.trim();
+      const selected=kind==='recipients'?(route==='/records'&&params.get('recipient')==='all'?choice.value==='all':choice.value===recipient):kind==='record-types'?choice.value===recordTab:kind==='journal-templates'?choice.value===(state.recipients[recipient].templateIndex||0):kind==='saved-journals'?String(choice.value)===params.get('entry'):kind==='recipient-form-journal'||kind==='recipient-form-report'||kind==='recipient-form-iep'?String(choice.value)===button.dataset.value:kind==='iep-select'?choice.value===document.getElementById(button.dataset.iepSelect)?.value:choice.label===button.textContent.trim();
       const option=document.createElement('button');option.type='button';option.setAttribute('role','option');option.setAttribute('aria-selected',selected);option.tabIndex=selected?0:-1;
       option.innerHTML=`<span class="mockup-option-copy"><span>${escapeHTML(choice.label)}</span>${choice.description?`<small>${escapeHTML(choice.description)}</small>`:''}</span>${selected?iconCheck:'<span class="mockup-check-space"></span>'}`;
       option.addEventListener('click',async()=>{
@@ -2250,7 +2273,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
           const select=document.getElementById(button.dataset.iepSelect);if(!select)return;select.value=choice.value;$('span',button).textContent=choice.label;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));
         }else if(kind==='record-types'){
           recordTab=choice.value;params.set('recipient',params.get('recipient')==='all'?'all':String(recipient));params.set('tab',recordTab);routeTo('#/records?'+params);
-        }else if(kind==='recipient-form-journal'||kind==='recipient-form-report'){
+        }else if(kind==='recipient-form-journal'||kind==='recipient-form-report'||kind==='recipient-form-iep'){
           button.dataset.value=String(choice.value);$('span',button).textContent=choice.label;updateRecipientFormSave();
         }else if(kind==='time-period'){
           const time=button.closest('.timefield');button.dataset.value=choice.value;$('span',button).textContent=choice.label;syncTimeInput(time);$('input[id$="-period"]',time).dispatchEvent(new Event('change',{bubbles:true}));
@@ -2592,6 +2615,10 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const name=$('#recipient-name').value.trim();if(!name){$('#recipient-name').focus();return;}
     const templateIndex=Number($('#recipient-journal-template').dataset.value),reportTemplate=$('#recipient-report-template').dataset.value;
     const index=editingRecipient===null?state.recipients.length:editingRecipient;
+    const iepId=$('#recipient-iep-template').dataset.value;
+    if(!state.iep.personalTemplates?.[iepId]&&['p1','p2'].includes(iepId)){
+      semesterIep.prepareTemplate(iepId,()=>$('#recipient-form').requestSubmit());return;
+    }
     const journalChanged=editingRecipient!==null&&(state.recipients[index].templateIndex||0)!==templateIndex,reportChanged=editingRecipient!==null&&(state.reportTemplates[index]||'누리과정')!==reportTemplate;
     const replacesOverrides=(journalChanged&&(state.quickChecks[index]||state.configuration[index]))||(reportChanged&&state.scoring[index]);
     if(replacesOverrides&&!recipientFormReplaceConfirmed){dialog('템플릿을 변경할까요?','<p>해당 대상의 개별 설정이 선택한 공통 템플릿으로 바뀌어요. 기존에 저장한 기록은 보관돼요.</p>','변경',()=>{recipientFormReplaceConfirmed=true;$('#recipient-form').requestSubmit();});return;}
@@ -2599,7 +2626,8 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const previous=editingRecipient===null?null:{recipient:{...state.recipients[index]},quick:state.quickChecks[index],configuration:state.configuration[index],scoring:state.scoring[index],report:state.reportTemplates[index]};
     if(editingRecipient!==null){if(journalChanged){preserveJournalSchemas(state.recipients[index].templateIndex||0);delete state.quickChecks[index];delete state.configuration[index];}if(reportChanged)delete state.scoring[index];Object.assign(state.recipients[index],{name,templateIndex});}else state.recipients.push({name,templateIndex,count:0,date:currentDate().replaceAll('-','/'),active:true});
     state.reportTemplates[index]=reportTemplate;
-    if(!await persist()){if(previous){state.recipients[index]=previous.recipient;for(const [key,value] of [['quickChecks',previous.quick],['configuration',previous.configuration],['scoring',previous.scoring],['reportTemplates',previous.report]]){if(value===undefined)delete state[key][index];else state[key][index]=value;}}else{state.recipients.pop();delete state.reportTemplates[index];}return;}$('.recipient-form-dialog').close();renderRecipients();toast('관리대상을 저장했어요.');
+    const undoIep=semesterIep.assignTemplate(index,iepId);
+    if(!await persist()){undoIep();if(previous){state.recipients[index]=previous.recipient;for(const [key,value] of [['quickChecks',previous.quick],['configuration',previous.configuration],['scoring',previous.scoring],['reportTemplates',previous.report]]){if(value===undefined)delete state[key][index];else state[key][index]=value;}}else{state.recipients.pop();delete state.reportTemplates[index];}return;}$('.recipient-form-dialog').close();renderRecipients();toast('관리대상을 저장했어요.');
   });
   const timeInputValues=new WeakMap();
   document.addEventListener('focusout',e=>{if(e.target.id==='account-name'){if(e.relatedTarget?.matches('[data-action="cancel-account-name"]'))return;saveAccountName(e.target);}else if(e.target.matches('[data-action="cancel-account-name"]')){const row=e.target.closest('.account-profile-row');if(row&&!row.contains(e.relatedTarget)){const input=$('#account-name',row);if(input)saveAccountName(input);}}});
@@ -2702,7 +2730,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if(!start||e.touches.length||e.changedTouches.length!==1||route!=='/recipients'||!matchMedia('(max-width:767px)').matches)return;
     const dx=e.changedTouches[0].clientX-start.x,dy=e.changedTouches[0].clientY-start.y;
     if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.5)return;
-    const tabs=['recipients','journal','report'],next=tabs.indexOf(recipientTab)+(dx<0?1:-1);
+    const tabs=['recipients','journal','report','iep'],next=tabs.indexOf(recipientTab)+(dx<0?1:-1);
     if(next>=0&&next<tabs.length)$(`[data-recipient-tab="${tabs[next]}"]`)?.click();
   },{passive:true});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(e.target.closest?.('.iew-plan-preview-dropdown[open]'))return;if(e.target.closest?.('.iew-form-editing [data-free-personal-table]')?.querySelector('td.is-selected'))return;if(!aiEmbed&&!$('#ai-dock').hidden&&!popupPanel&&!$('dialog[open]')){e.preventDefault();e.stopImmediatePropagation();setAiDock(false,true);return;}if(!popupPanel&&matchMedia('(max-width:767px)').matches&&!$('.app-layout').classList.contains('mockup-nav-collapsed')){$('.app-layout').classList.add('mockup-nav-collapsed');syncSidebarButton();return;}if(popupPanel){e.preventDefault();e.stopImmediatePropagation();closePopups(true);return;}if(editing){setEditMode(false);toast('문구 편집을 마쳤어요.');}}},true);
@@ -2719,7 +2747,15 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   });window.addEventListener('resize',scaleReports);
   function syncSidebarButton(){const collapsed=$('.app-layout').classList.contains('mockup-nav-collapsed'),button=$('.nav-handle');button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',collapsed?'메뉴 열기':'메뉴 접기');button.title=collapsed?'메뉴 열기':'메뉴 접기';$('.app-bottom-nav button')?.setAttribute('aria-expanded',String(!collapsed));}
   $$('.sidebar nav a').forEach(link=>{link.dataset.tooltip=link.querySelector('span')?.textContent.trim()||'';link.removeAttribute('title');});
-  matchMedia('(max-width:1023px)').addEventListener('change', e => { $('.app-layout').classList.toggle('mockup-nav-collapsed',e.matches);syncSidebarButton(); });
+  // A temporary print viewport must not change the user's sidebar layout.
+  let compactNavigation=window.innerWidth<1024;
+  window.addEventListener('resize',()=>{
+    if(matchMedia('print').matches||compactNavigation===(window.innerWidth<1024))return;
+    compactNavigation=window.innerWidth<1024;
+    $('.app-layout').classList.toggle('mockup-nav-collapsed',compactNavigation);
+    syncSidebarButton();
+    if(!aiEmbed)updateAiSplit();
+  });
   function scaleReports(){ const viewport=$('.configured-report-viewport');if(!viewport)return;const pages=$('.configured-report-pages'),style=getComputedStyle(viewport),width=viewport.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);const scale=Math.min(1,Math.max(0,width)/794);pages.style.setProperty('--configured-report-scale',scale); }
   function prepareConfiguration(){
     const common=editingCommonJournal;

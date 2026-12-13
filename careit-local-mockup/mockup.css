@@ -1205,10 +1205,10 @@ dialog { color:var(--text); }
 .recipient-form-close:focus-visible { outline:2px solid var(--primary-dark); outline-offset:2px; }
 .recipient-form-dialog .recipient-detail-content { margin:var(--space-6) var(--space-5); }
 .recipient-form-dialog .recipient-form-grid .field { margin-bottom:0; }
-.recipient-form-dialog .recipient-detail-form .recipient-detail-templates { padding-top:var(--space-6); }
+.recipient-form-dialog .recipient-detail-form .recipient-detail-templates { padding-top:var(--space-6); row-gap:var(--space-6); }
+.recipient-form-dialog .recipient-detail-templates .field:has(#recipient-iep-template) { grid-column:1 / -1; }
 .recipient-form-dialog .recipient-detail-templates .field { margin-bottom:0; }
 .recipient-form-dialog .recipient-detail-footer { padding:var(--space-4) var(--space-6); }
-@media (max-width:767px) { .recipient-form-dialog .recipient-detail-templates { row-gap:var(--space-6); } }
 .recipient-form-dialog .recipient-detail-form .recipient-form-grid>.field { margin-bottom:0; }
 @media (max-width:767px) {
  .recipient-detail-dialog.recipient-form-dialog[open] { height:auto; max-height:calc(100dvh - 32px); margin:auto; }
