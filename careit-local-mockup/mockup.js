@@ -324,7 +324,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     ageBandsChanged = true;
   }
   const originalJournalRows = [
-    ['2026-09-22','9월 22일 (화)','[합성 QA 2026-09-22] 임시저장 복원과 직접 저장 후 정리 검증용 기록입니다. 실제 돌봄 기록이 아닙니다.'],
+    ['2026-09-22','9월 22일 (화)','[합성 QA 2026-09-22] 작성 중 복원과 직접 저장 후 정리 검증용 기록입니다. 실제 돌봄 기록이 아닙니다.'],
     ['2026-09-18','9월 18일 (금)','도윤이는 오늘 왁뿌빵 먹기 체험학습을 했다. 왁뿌 체험을 통해 촉감 교육을 목표하였으나, 옷이 너무 따가워 빨갛게 반점이 생기고 부어올랐다. 그로 인해 기분이 좋지 않아 충분한 교육이 되지 못했다. 관련 알러지 및 아토피 여부를 확인 부탁한다.'],
     ['2026-09-15','9월 15일 (화)','지훈이가 걸어가다가 넘어졌다.'],
     ['2026-09-08','9월 8일 (화)','아파트 놀이터에 가서 그네를 10분 동안 타고 공놀이를 했다. 지난번에 횡단보도 앞에서 알려준 멈춤 신호를 기억하고, 오늘 신호등 앞에서 스스로 멈춰서 기다렸다. 흙밭에서 개미 움직이는거 보더니 개미 집 어디야 물어보고 돋보기로 3분 동안 유심히 관찰함. 집 돌아와서 병원 역할놀이 했는데 청진기 들고 엄마 가슴에 대며 어디 아파요 물어봄. 지난번 스티커 붙'],
@@ -443,6 +443,28 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $('#mockup-radius-value').value = `${state.radius ?? 8}px`;
     $('#mockup-css').value = state.css || '';
   }
+  // Shared button styles also apply to actions created by dialogs and report previews.
+  function setButtonTone(button){
+    const text=button.textContent.trim();
+    if(button.matches('.danger,.danger-soft')&&!button.matches('[data-action="score-delete-question"]'))return;
+    const tone=button.matches('[data-action="score-delete-question"],[data-iew-action$="row-delete"],[data-iew-action$="col-delete"]')?'remove':
+      button.dataset.iewAction==='toggle-form-edit'?'primary':
+      /^(취소|닫기|초기화|돌아가기|나중에)$/.test(text)?'neutral':
+      /삭제$|탈퇴$/.test(text)?'danger':
+      /다운로드|추가$|편집$|^(수정|연결|연결 해제|복사|로그아웃|비밀번호 변경|인쇄)$/.test(text)?'secondary':
+      /^(완료|확인|적용|생성|리포트 생성)$/.test(text)?'primary':'';
+    if(tone)button.dataset.tone=tone;else delete button.dataset.tone;
+  }
+  $$('.button').forEach(setButtonTone);
+  new MutationObserver(changes=>{
+    for(const {target,addedNodes} of changes){
+      if(target.matches?.('.button'))setButtonTone(target);
+      for(const node of addedNodes)if(node.nodeType===1){
+        if(node.matches('.button'))setButtonTone(node);
+        node.querySelectorAll('.button').forEach(setButtonTone);
+      }
+    }
+  }).observe(document.body,{childList:true,subtree:true});
   function registerEdits() {
     // 문구 단위로만 편집 가능하게 하여 버튼, 입력 필드, 레이아웃 구조를 유지합니다.
     const elements = $$('h1,h2,h3,h4,p,strong,small,dt,dd,time,button,span,label,a', $('#root')).concat($$('dialog[open] h2,dialog[open] p,dialog[open] button,dialog[open] label'));
@@ -525,7 +547,17 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   }
   window.addEventListener('scroll',updateMobileScrollTitle,{passive:true});
   window.addEventListener('resize',updateMobileScrollTitle,{passive:true});
-  let lastRenderedRoute=null;
+  const phone=matchMedia('(max-width:767px)');
+  const compactAi=matchMedia('(max-width:1555px)');
+  function restoreDock(){
+    if(aiEmbed)return;
+    setAiDock(!phone.matches&&!compactAi.matches&&!!state.aiPanelOpen,false,false);
+  }
+  compactAi.addEventListener('change',restoreDock);
+  phone.addEventListener('change',()=>{
+    restoreDock();
+    if(phone.matches&&!aiEmbed&&(route==='/iep'||route==='/recipients'&&recipientTab==='iep'))routeTo(route==='/iep'?'#/':'#/recipients?tab=recipients');
+  });
   function render() {
     if(location.hash==='#main-content'){ $('#main-content').focus(); return; }
     if(state.couponPlusFrom<=currentDate()&&state.couponPlusUntil>=currentDate()){
@@ -536,6 +568,12 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $$('dialog[open]').forEach(x => x.close());
     const hash = location.hash.slice(1) || '/';
     [route] = hash.split('?'); params = new URLSearchParams(hash.split('?')[1] || '');
+    if(!aiEmbed&&phone.matches){
+      if(route==='/iep'||route==='/ai-chat'){route='/';params=new URLSearchParams();history.replaceState(null,'','#/');}
+      if(route==='/recipients'&&(params.get('tab')==='iep'||!params.has('tab')&&recipientTab==='iep')){
+        params.set('tab','recipients');history.replaceState(null,'','#/recipients?'+params);
+      }
+    }
     if(route==='/ai-chat'&&!aiEmbed){state.aiPanelOpen=true;route='/';params=new URLSearchParams();history.replaceState(null,'','#/');}
     if(['/','/journals/new','/reports'].includes(route)&&state.recipients.filter(r=>r.active&&!r.deleted).length>mockupRecipientCapacity(state,currentDate())){routeTo('#/recipients');return;}
     if(route==='/journals/new'){
@@ -591,8 +629,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $('.site-footer-business').hidden=route!=='/plans'&&!footerBusinessOpen;$('[data-billing-guide]').hidden=route!=='/plans';$('[data-settings-license]').hidden=route!=='/settings';
     $('.site-footer-business-toggle')?.setAttribute('aria-expanded',String(footerBusinessOpen));
     if (matchMedia('(max-width:1023px)').matches) $('.app-layout').classList.add('mockup-nav-collapsed');
-    if(!aiEmbed&&route==='/iep'&&lastRenderedRoute!=='/iep'){$('.app-layout').classList.add('mockup-nav-collapsed');setAiDock(true);}
-    lastRenderedRoute=route;
+    if(!aiEmbed&&compactAi.matches&&!$('#ai-dock').hidden)setAiDock(false,false,false);
     syncSidebarButton();
     ensureMobileMenuScrim();
     syncAppNavigation();
@@ -654,7 +691,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   async function aiNavigate(hash){
     if(location.hash===hash)return {ok:true,message:'이미 요청한 화면이 열려 있어요.'};
     const work=aiWork;let saved='';
-    if(journalDirty()){if(!await saveJournal())return {ok:false,message:'일지를 저장하지 못해 이동하지 않았어요. 입력 내용을 확인해 주세요.'};saved='일지를 저장하고 ';}
+    if(journalDirty()){if(!await autoJournal())return {ok:false,message:'일지를 저장하지 못해 이동하지 않았어요. 입력 내용을 확인해 주세요.'};saved='일지를 저장하고 ';}
     else if(configurationDirty()){if(!await saveConfigurationForNavigation())return {ok:false,message:'일지 양식을 저장하지 못해 이동하지 않았어요. 입력 내용을 확인해 주세요.'};saved='일지 양식을 저장하고 ';}
     else if(scorePageDirty()){if(!await saveScoring(true))return {ok:false,message:'리포트 기준을 저장하지 못해 이동하지 않았어요. 입력 내용을 확인해 주세요.'};saved='리포트 기준을 저장하고 ';}
     else if(route==='/iep'&&activeIep===semesterIep&&semesterIep.isDirty()){if(!await semesterIep.save())return {ok:false,message:'IEP를 저장하지 못해 이동하지 않았어요. 다시 확인해 주세요.'};saved='IEP를 저장하고 ';}
@@ -732,7 +769,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       el.focus();el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
       remember(el);
       if(aiWork?.iepHelp&&iepContext())aiWork.iepAnchor=iepContext();
-      return {ok:el.value===value,message:el.value===value?`${target}에 입력했어요. 저장은 직접 확인해 주세요.`:'입력을 확인하지 못했어요.'};
+      return {ok:el.value===value,message:el.value===value?`${target}에 입력했어요. 내용을 확인해 주세요.`:'입력을 확인하지 못했어요.'};
     }
     if(args.action==='select'){
       if(aiWork?.suggestionContext)return {ok:false,message:'제안은 대화에서 확인해 주세요.'};
@@ -931,13 +968,14 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   document.addEventListener('change',event=>{
     if(event.target.matches('[data-ai-local-mode]')){aiLocal.mode=event.target.value;aiLocal.history=[];aiLocal.notice='';aiChat.flow=null;renderLocalAiControls();}
   });
-  function setAiDock(open,focus=false){
+  function setAiDock(open,focus=false,remember=true){
+    if(phone.matches)open=false;
     const dock=$('#ai-dock');if(!dock||aiEmbed)return;
     dock.hidden=!open;$('.app-layout').classList.toggle('ai-dock-open',open);
     syncAiDockAccessibility();
     $$('[data-action="ai-toggle"]').forEach(button=>{button.setAttribute('aria-expanded',String(open));if(button.matches('.ai-dock-launcher'))button.setAttribute('aria-label',open?'케어릿 AI 닫기':'케어릿 AI 열기');});
     $('.sidebar a[data-route="/ai-chat"]')?.classList.toggle('active',open);
-    state.aiPanelOpen=open;aiSave();
+    if(remember&&!phone.matches){state.aiPanelOpen=open;aiSave();}
     if(open){renderAiChat();aiSplitObserver.observe($('.app-layout'));updateAiSplit();if(focus)$('#ai-chat-input')?.focus();}
     else {aiSplitObserver.disconnect();updateAiSplit();if(focus){const rect=aiDockOpener?.getBoundingClientRect(),visible=rect&&rect.width&&rect.height&&rect.right>0&&rect.left<innerWidth;const fallback=$('.app-layout').classList.contains('mockup-nav-collapsed')?$('.ai-dock-launcher'):$('[data-action="ai-toggle"]:not(.ai-dock-launcher)');(visible?aiDockOpener:fallback)?.focus();}}
   }
@@ -965,12 +1003,10 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if(!workspace||!handle||!panel)return;
     const desktop=matchMedia('(min-width:768px)').matches;
     const sidebar=$('.sidebar'),sidebarWidth=sidebar&&getComputedStyle(sidebar).display!=='none'?sidebar.getBoundingClientRect().width:0;
-    const min=320,mainMin=988,gutter=16,overlay=desktop&&!panel.hidden&&workspace.clientWidth-sidebarWidth<min+gutter+mainMin;
-    workspace.classList.toggle('ai-dock-overlay',overlay);
-    workspace.style.setProperty('--ai-sidebar-width',`${sidebarWidth}px`);
-    handle.hidden=!desktop||panel.hidden||overlay;
+    handle.hidden=!desktop||panel.hidden;
     if(handle.hidden)return;
-    const max=workspace.clientWidth-sidebarWidth-gutter-mainMin,stored=Number(aiChat.chatWidth);
+    const available=workspace.clientWidth-sidebarWidth-16;
+    const min=320,max=Math.max(min,available-Math.min(760,Math.round(available*.6))),stored=Number(aiChat.chatWidth);
     const wanted=Number.isFinite(requested)?requested:(stored>0?stored:360);
     const width=Math.round(Math.max(min,Math.min(max,wanted)));
     workspace.style.setProperty('--ai-chat-width',`${width}px`);
@@ -1079,14 +1115,14 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const target=aiPreviewHash(preview);if(location.hash!==target){aiPreviewNavigationPending=true;routeTo(target);}
   }
   function cancelAiPendingNavigation(){aiPreviewNavigationPending=false;aiPendingFrameAction=null;aiPendingTemplateActions=[];if(aiChat.flow?.pendingPolish)delete aiChat.flow.pendingPolish;aiChat.previewOpen=false;aiChat.flow=null;}
-  function aiOpenPreview(preview,open=true){if(aiTemplateDirty.size&&!aiTemplateDirty.has(aiFrameKey(preview))){aiReply('현재 편집 중인 양식을 먼저 저장해 주세요.',[],aiChat.preview);return;}aiChat.preview={...preview};aiChat.previewOpen=open;if(preview.kind==='journal-template'||preview.kind?.startsWith('report-template'))aiChat.flow={type:'template-editor',stage:'editing',kind:preview.kind,template:preview.template};else if(preview.kind==='records')aiChat.flow=null;aiSave();renderAiChat();}
+  function aiOpenPreview(preview,open=true){if(aiTemplateDirty.size&&!aiTemplateDirty.has(aiFrameKey(preview))){aiReply('현재 양식의 입력과 자동저장 상태를 확인해 주세요.',[],aiChat.preview);return;}aiChat.preview={...preview};aiChat.previewOpen=open;if(preview.kind==='journal-template'||preview.kind?.startsWith('report-template'))aiChat.flow={type:'template-editor',stage:'editing',kind:preview.kind,template:preview.template};else if(preview.kind==='records')aiChat.flow=null;aiSave();renderAiChat();}
   function aiOpenTemplate(kind,index,goal=''){
-    if(aiTemplateDirty.size){aiReply('현재 편집 중인 양식을 먼저 저장해 주세요.',[],aiChat.preview);return;}
+    if(aiTemplateDirty.size){aiReply('현재 양식의 입력과 자동저장 상태를 확인해 주세요.',[],aiChat.preview);return;}
     const preview={kind,template:index,...(kind==='report-template-new'?{draftId:String(Date.now())}:{})};
     aiChat.flow={type:'template-editor',stage:'editing',kind,template:index};
     aiChat.preview=preview;aiChat.previewOpen=true;
     const affected=kind==='journal-template'?journalTemplateRecipients(index).length:kind==='report-template'?reportTemplateRecipients(index).filter(item=>!item.custom).length:0;
-    aiReply(kind==='report-template-new'?'예시 관찰 문항을 초안으로 준비했어요. 내용을 확인하고 수정한 뒤 저장해 주세요.':`${aiPreviewLabel(preview)}을 열었어요. 이 공통 양식에 연결된 관리대상은 ${affected}명이에요. 변경할 내용을 알려주거나 화면에서 직접 수정해 주세요.`,[],preview);
+    aiReply(kind==='report-template-new'?'예시 관찰 문항을 초안으로 준비했어요. 내용을 확인해 주세요.':`${aiPreviewLabel(preview)}을 열었어요. 이 공통 양식에 연결된 관리대상은 ${affected}명이에요. 변경할 내용을 알려주거나 화면에서 직접 수정해 주세요.`,[],preview);
     if(kind==='report-template-new')aiTemplateCommand({action:'create',goal});
   }
   function executeAiTemplateCommand(command){
@@ -1095,7 +1131,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
           const inputs=$$('#configuration-form input'),matches=inputs.filter(input=>input.value.trim()===command.from);
           if(matches.length!==1)message='일치하는 일지 항목을 하나 찾지 못했어요. 항목 이름을 정확히 알려주세요.';
           else if(!command.to||command.to.length>12)message='일지 항목 이름은 12자 이내로 입력해 주세요.';
-          else{matches[0].value=command.to;matches[0].dispatchEvent(new Event('input',{bubbles:true}));message='일지 양식 초안에 반영했어요. 오른쪽에서 확인하고 저장해 주세요.';}
+          else{matches[0].value=command.to;matches[0].dispatchEvent(new Event('input',{bubbles:true}));message='일지 양식 초안에 반영했어요. 오른쪽에서 내용을 확인해 주세요.';}
         }else if(route==='/recipients/scoring'){
           readScoreDraft();
           if(command.action==='create'&&params.has('new')){
@@ -1110,17 +1146,17 @@ function mockupHomeJournalStatus(state, index, today, checks) {
             const matches=[];scoreDraft.domains.forEach((domain,i)=>{if(domain.name===command.from)matches.push({i,j:-1});domain.questions.forEach((q,j)=>{if(q===command.from)matches.push({i,j});});});
             if(matches.length!==1)message='같은 이름이나 문항을 하나 찾지 못했어요. 전체 문구를 정확히 알려주세요.';
             else if(!command.to||command.to.length>(matches[0].j<0?40:80))message='영역 이름은 40자, 문항은 80자 이내로 입력해 주세요.';
-            else{const {i,j}=matches[0];if(j<0)scoreDraft.domains[i].name=command.to;else scoreDraft.domains[i].questions[j]=command.to;scoreCurrentDomain=i;drawScoring();message='리포트 기준 초안에 반영했어요. 오른쪽에서 확인하고 저장해 주세요.';}
+            else{const {i,j}=matches[0];if(j<0)scoreDraft.domains[i].name=command.to;else scoreDraft.domains[i].questions[j]=command.to;scoreCurrentDomain=i;drawScoring();message='리포트 기준 초안에 반영했어요. 오른쪽에서 내용을 확인해 주세요.';}
           }else if(command.action==='add-question'){
             const matches=command.area?scoreDraft.domains.map((domain,i)=>domain.name===command.area?i:-1).filter(i=>i>=0):[scoreCurrentDomain],i=matches[0];
             if(matches.length!==1)message='추가할 영역을 하나 찾지 못했어요. 영역 이름을 정확히 알려주세요.';
             else if(!command.text||command.text.length>80)message='문항은 80자 이내로 입력해 주세요.';
             else if(scoreDraft.domains[i].questions.length>=15)message='한 영역에는 문항을 15개까지 추가할 수 있어요.';
-            else{scoreDraft.domains[i].questions.push(command.text);scoreCurrentDomain=i;drawScoring();message='문항을 초안에 추가했어요. 오른쪽에서 확인하고 저장해 주세요.';}
+            else{scoreDraft.domains[i].questions.push(command.text);scoreCurrentDomain=i;drawScoring();message='문항을 초안에 추가했어요. 오른쪽에서 내용을 확인해 주세요.';}
           }else if(command.action==='delete-question'){
             const matches=[];scoreDraft.domains.forEach((domain,i)=>{if(command.area&&domain.name!==command.area)return;domain.questions.forEach((question,j)=>{if(question===command.text)matches.push({i,j});});});
             if(matches.length!==1)message='삭제할 문항을 하나 찾지 못했어요. 전체 문구와 영역을 정확히 알려주세요.';
-            else{const {i,j}=matches[0];scoreDraft.domains[i].questions.splice(j,1);scoreCurrentDomain=i;drawScoring();message='문항을 초안에서 삭제했어요. 영역당 문항이 5개 이상인지 확인하고 저장해 주세요.';}
+            else{const {i,j}=matches[0];scoreDraft.domains[i].questions.splice(j,1);scoreCurrentDomain=i;drawScoring();message='문항을 초안에서 삭제했어요. 영역당 문항이 5개 이상인지 내용을 확인해 주세요.';}
           }
         }
     return message||'이 편집 화면에서는 해당 요청을 처리할 수 없어요.';
@@ -1168,7 +1204,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     }
     const input=$('#journal-raw');
     if(!input||input.readOnly||input.disabled||(expected!==null&&input.value!==expected)){aiReply('일지 내용이 바뀌었거나 수정할 수 없어요. 현재 내용을 확인한 뒤 다시 요청해 주세요.',[],preview);return;}
-    input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));syncAiJournal();aiReply('자유 메모에 반영했어요. 일지를 확인하고 저장해 주세요.',[],preview);
+    input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));syncAiJournal();aiReply('자유 메모에 반영했어요. 내용을 확인해 주세요.',[],preview);
   }
   function renderAiAttachments(){
     const list=$('[data-ai-attachments]');if(!list)return;
@@ -1274,7 +1310,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   }
   function syncAiJournal(){
     const preview=currentJournalPreview();if(!preview)return;
-    const all=captureDraft(false),allowed=new Set(aiJournalFields.flatMap(([id,labelId])=>[id,labelId]));
+    const all=journalValues(),allowed=new Set(aiJournalFields.flatMap(([id,labelId])=>[id,labelId]));
     aiChat.currentJournal={key:aiFrameKey(preview),values:Object.fromEntries(Object.entries(all).filter(([id])=>allowed.has(id)))};
     aiChat.currentRaw={key:aiFrameKey(preview),value:$('#journal-raw').value};
     if(!aiPreviewNavigationPending&&aiChat.flow?.type==='journal'&&['content','editing'].includes(aiChat.flow.stage)&&aiChat.preview?.kind==='journal'){
@@ -1364,7 +1400,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const flow=aiChat.flow,clean=text.trim();
     if(/^(취소|그만|취소해|그만할게)[.!\s]*$/.test(clean)){aiChat.flow=null;aiReply('요청을 취소했어요. 작성 중인 내용은 그대로 보관해요.');return;}
     if(/기록\s*(탭|화면|페이지)/.test(clean)&&/열|보여|이동|가|켜/.test(clean)){
-      if(aiTemplateDirty.size){aiReply('현재 편집 중인 양식을 먼저 저장해 주세요.',[],aiChat.preview);return;}
+      if(aiTemplateDirty.size){aiReply('현재 양식의 입력과 자동저장 상태를 확인해 주세요.',[],aiChat.preview);return;}
       const preview={kind:'records'};aiChat.flow=null;aiChat.preview=preview;aiChat.previewOpen=true;aiReply('기록 화면을 열었어요.',[],preview);return;
     }
     if(flow?.type==='iep-assist'&&flow.stage==='input'){
@@ -1384,7 +1420,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     }
     const polishRequest=/(?:정리\s*(?:해|좀\s*해)|다듬(?:어|기)|문장\s*정리|자연스럽게\s*(?:바꿔|고쳐))/.test(clean);
     if(polishRequest&&(route==='/journals/new'||flow?.type==='journal'&&['content','editing'].includes(flow.stage)||/일지|문장/.test(clean))){
-      if(aiTemplateDirty.size){aiReply('현재 편집 중인 양식을 먼저 저장해 주세요.',[],aiChat.preview);return;}
+      if(aiTemplateDirty.size){aiReply('현재 양식의 입력과 자동저장 상태를 확인해 주세요.',[],aiChat.preview);return;}
       const current=currentJournalPreview(),named=aiAvailable().filter(index=>clean.includes(aiName(index))),date=clean.match(/\d{4}[-.]\d{2}[-.]\d{2}/)?.[0]?.replaceAll('.','-');
       if(current&&(!named.length||named.length===1&&named[0]===recipient)&&(!date||current.date===date)){
         aiChat.preview=current;aiChat.previewOpen=false;aiChat.flow={type:'journal',stage:'editing',recipient,date:current.date,entry:current.entry};queueAiPolish();return;
@@ -1533,7 +1569,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       aiChat.flow=null;
       if(choice.action==='form-cancel'){aiReply('양식을 변경하지 않았어요.');return;}
       if(route!=='/iep'||activeIep!==semesterIep||!semesterIep.applyFormProposal(flow.proposal)){aiReply('계획이 변경되어 적용하지 않았어요. 현재 계획에서 다시 요청해 주세요.');return;}
-      aiReply('이 계획의 양식에 반영했어요. 확인하고 저장해 주세요.');return;
+      aiReply('이 계획의 양식에 반영했어요. 내용을 확인해 주세요.');return;
     }
     if(choice.action==='iep-example'){
       if(flow?.type!=='iep-assist'||choice.value!==flow.example?.id||!flow.example.value){aiReply('이전 예시예요. 현재 계획에서 다시 요청해 주세요.');return;}
@@ -1547,12 +1583,12 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       if(flow.kind==='education'){
         const keys=['activity','method','evaluation'],controls=current.targets?.map(id=>document.getElementById(id)),values=flow.proposal.value;
         if(!controls||controls.length!==3||controls.some((control,i)=>!control||control.readOnly||control.disabled||typeof values?.[keys[i]]!=='string'||values[keys[i]].length>control.maxLength)){aiChat.flow=null;aiReply('이 항목에 반영할 수 없어요. 직접 내용을 확인해 주세요.');return;}
-        controls.forEach((control,i)=>{control.value=values[keys[i]];control.dispatchEvent(new Event('input',{bubbles:true}));});aiChat.flow=null;aiReply('교육내용, 교육방법과 평가계획에 반영했어요. 계획을 확인하고 직접 저장해 주세요.');return;
+        controls.forEach((control,i)=>{control.value=values[keys[i]];control.dispatchEvent(new Event('input',{bubbles:true}));});aiChat.flow=null;aiReply('교육내용, 교육방법과 평가계획에 반영했어요. 내용을 확인해 주세요.');return;
       }
       const control=document.getElementById(current.target),value=flow.proposal.value;
       if(!control||control.readOnly||control.disabled||value.length>control.maxLength){aiChat.flow=null;aiReply('이 항목에 반영할 수 없어요. 직접 내용을 확인해 주세요.');return;}
       control.value=value;control.dispatchEvent(new Event('input',{bubbles:true}));aiChat.flow=null;
-      aiReply('선택한 항목에 반영했어요. 계획을 확인하고 직접 저장해 주세요.');return;
+      aiReply('선택한 항목에 반영했어요. 내용을 확인해 주세요.');return;
     }
     if(choice.action==='recipient')aiSelectRecipient(Number(choice.value));
     else if(choice.action==='week')aiChooseWeek(choice.value);
@@ -1576,7 +1612,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
         const invalid=proposal.fields.some(item=>{const input=document.getElementById(item.id);if(!allowed.has(item.id)||seen.has(item.id)||!input||input.readOnly||input.disabled||input.value!==item.original||item.value.length>input.maxLength)return true;seen.add(item.id);return false;});
         if(invalid){delete flow.proposal;aiReply('일지 내용이 바뀌었거나 수정할 수 없어요. 현재 내용을 확인한 뒤 다시 요청해 주세요.',[],aiChat.preview);return;}
         proposal.fields.forEach(item=>{const input=document.getElementById(item.id);if(input.value!==item.value){input.value=item.value;input.dispatchEvent(new Event('input',{bubbles:true}));}});
-        delete flow.proposal;syncAiJournal();aiReply('일지에 반영했어요. 내용을 확인한 뒤 직접 저장해 주세요.',[],aiChat.preview);
+        delete flow.proposal;syncAiJournal();aiReply('일지에 반영했어요. 내용을 확인해 주세요.',[],aiChat.preview);
       }else{delete flow.proposal;aiChat.previewOpen=true;renderAiPreview();aiUpdateFrame(proposal.value,proposal.original);}
     }
     else if(choice.action==='add-confirm'&&flow?.name){
@@ -1640,11 +1676,11 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       const saved=(aiChat.conflictedDrafts||=[]);saved.push(draft);delete aiChat.editDrafts[frame.dataset.key];
       aiReply('저장된 일지가 바뀌어 이전 수정 내용을 자동 적용하지 않았어요. 이전 내용은 보관해 뒀어요.',[aiButton('이전 작성 내용 보기','view-preserved',saved.length-1)],aiChat.preview);return;
     }
-    if(data.type==='careit-ai-applied'){if(aiChat.preview&&aiFrameKey(aiChat.preview)===frame.dataset.key){aiChat.currentRaw={key:frame.dataset.key,value:String(data.value||'')};aiReply('자유 메모에 반영했어요. 일지를 확인하고 저장해 주세요.',[],aiChat.preview);}return;}
+    if(data.type==='careit-ai-applied'){if(aiChat.preview&&aiFrameKey(aiChat.preview)===frame.dataset.key){aiChat.currentRaw={key:frame.dataset.key,value:String(data.value||'')};aiReply('자유 메모에 반영했어요. 내용을 확인해 주세요.',[],aiChat.preview);}return;}
     if(data.type==='careit-ai-polish-applied'||data.type==='careit-ai-polish-conflict'){
       if(!aiChat.preview||aiFrameKey(aiChat.preview)!==frame.dataset.key)return;
       if(aiChat.flow?.proposal?.kind==='polish')delete aiChat.flow.proposal;
-      aiReply(data.type==='careit-ai-polish-applied'?'일지에 반영했어요. 내용을 확인한 뒤 직접 저장해 주세요.':'일지 내용이 바뀌었거나 수정할 수 없어요. 현재 내용을 확인한 뒤 다시 요청해 주세요.',[],aiChat.preview);return;
+      aiReply(data.type==='careit-ai-polish-applied'?'일지에 반영했어요. 내용을 확인해 주세요.':'일지 내용이 바뀌었거나 수정할 수 없어요. 현재 내용을 확인한 뒤 다시 요청해 주세요.',[],aiChat.preview);return;
     }
     if(data.type==='careit-ai-save-error'){aiReply('일지를 저장하지 못했어요. 작성 내용과 날짜를 확인한 뒤 다시 시도해 주세요.',[],aiChat.preview);return;}
     if(data.type==='careit-ai-draft'){
@@ -1660,7 +1696,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       const allowed=new Set(aiJournalFields.flatMap(([id,labelId])=>[id,labelId]));
       aiChat.currentJournal={key:frame.dataset.key,values:Object.fromEntries(Object.entries(data.values||{}).filter(([id])=>allowed.has(id)))};
       if(data.entry!=null&&data.values){if(data.dirty)(aiChat.editDrafts||={})[frame.dataset.key]={values:data.values,date:data.date,base:data.base};else if(aiChat.editDrafts)delete aiChat.editDrafts[frame.dataset.key];}
-      if(!data.shared&&data.entry==null&&data.values){state.drafts[index]=data.values;state.draftDates[index]=data.date;}
+      if(!data.shared&&data.dirty&&data.entry==null&&data.values){state.drafts[index]=data.values;state.draftDates[index]=data.date;}
       aiSave();if(aiChat.flow?.type==='journal'&&aiChat.flow.pendingPolish){aiChat.flow.pendingPolish=false;aiPolishJournal();}return;
     }
     if(data.type==='careit-ai-discard-edit'){if(aiChat.editDrafts)delete aiChat.editDrafts[frame.dataset.key];aiSave();return;}
@@ -1676,44 +1712,55 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     }
     if(aiChat.editDrafts)delete aiChat.editDrafts[frame.dataset.key];
     if(aiChat.flow?.type==='journal'&&aiChat.flow.recipient===index)aiChat.flow.stage='editing';
-    aiReply(`${aiName(index)}의 ${formatShortDate(data.date)} 일지를 저장했어요.`,[{label:'저장한 기록 보기',href:`#/records?recipient=${index}&tab=journals`}]);
+    if(!data.auto)aiReply(`${aiName(index)}의 ${formatShortDate(data.date)} 일지를 저장했어요.`,[{label:'저장한 기록 보기',href:`#/records?recipient=${index}&tab=journals`}]);
   });
   let journalSavedSnapshot=null,journalSavedRecord=null,journalSaving=false;
   function setDraftStatus(message){$$('[data-draft-status]').forEach(status=>status.textContent=message);}
   function journalSnapshot(){return JSON.stringify({date:$('[data-action="date"]')?.dataset.value,values:Object.fromEntries($$('input[id],textarea[id]',$('#screen')).filter(el=>!el.id.startsWith('journal-field-label-')).map(el=>[el.id,(el.type==='radio'||el.type==='checkbox')?el.checked:el.value]))});}
-  function journalHasContent(){return $$('input[id],textarea[id]',$('#screen')).some(el=>!el.id.startsWith('journal-field-label-')&&el.type!=='range'&&((el.type==='radio'||el.type==='checkbox')?el.checked:el.value.trim()!==''));}
-  function journalDirty(){return route==='/journals/new'&&!!$('[data-action="save-journal"]')&&!!state.recipients[recipient]?.active&&(journalSavedSnapshot===null?journalHasContent():journalSnapshot()!==journalSavedSnapshot);}
+  function journalHasContent(){return $$('input[id],textarea[id]',$('#screen')).some(el=>!el.id.startsWith('journal-field-label-')&&el.type!=='range'&&!(el.type==='hidden'&&(el.value==='false'||el.id.endsWith('-period')))&&((el.type==='radio'||el.type==='checkbox')?el.checked:el.value.trim()!==''));}
+  function journalDirty(){return route==='/journals/new'&&!!$('[data-journal-save-title]')&&!!state.recipients[recipient]?.active&&(journalSavedSnapshot===null?journalHasContent():journalSnapshot()!==journalSavedSnapshot);}
+  let journalWrite=null;
   function updateJournalSaveState(){
-    if(route!=='/journals/new')return;
-    const button=$('[data-action="save-journal"]'),title=$('[data-journal-save-title]');if(!button||!title)return;
-    if(!state.recipients[recipient]?.active){button.disabled=true;title.textContent='저장한 일지';setDraftStatus('비활성 관리대상의 일지는 확인만 할 수 있어요.');return;}
-    const changed=journalSavedSnapshot===null?journalHasContent():journalSnapshot()!==journalSavedSnapshot;
-    button.disabled=journalSaving||!changed;
-    title.textContent=journalSavedSnapshot===null?'일지 저장 전':changed?'변경 내용 저장 전':'일지 저장 완료';
-    if(journalSavedSnapshot!==null&&!changed)setDraftStatus('변경하면 다시 저장할 수 있어요.');
-    else if(journalSavedSnapshot!==null&&changed&&params.get('entry')!==null)setDraftStatus('일지 저장을 눌러 변경 내용을 반영해 주세요.');
-    else if(journalSavedSnapshot!==null&&changed&&$('[data-draft-status]')?.textContent==='변경하면 다시 저장할 수 있어요.')setDraftStatus('변경 내용은 이 브라우저에 자동 보관돼요.');
+    const title=$('[data-journal-save-title]');if(!title)return;
+    title.textContent=!state.recipients[recipient]?.active?'읽기 전용':journalSaving?'저장 중…':journalDirty()?'입력 확인 필요':journalSavedSnapshot===null?'':'✓ 저장됨';
+    setDraftStatus('');
+  }
+  function autoJournal(){
+    if(journalWrite)return journalWrite;
+    const page=$('[data-journal-save-title]');
+    journalWrite=(async()=>{
+      while(page?.isConnected&&journalDirty()){
+        if(!await saveJournal(true)){
+          updateJournalSaveState();
+          setDraftStatus('저장되지 않았어요. 날짜와 입력 내용을 확인해 주세요.');
+          return false;
+        }
+      }
+      return true;
+    })().finally(()=>{journalWrite=null;});
+    return journalWrite;
   }
   function prepareJournal() {
     journalSavedSnapshot=null;journalSavedRecord=null;journalSaving=false;
-    const editIndex=params.get('entry'),savedRow=editIndex===null?null:journalRows()[Number(editIndex)],savedSchema=savedRow?.schema||state.journalSchemaSnapshots[journalSchemaKey(recipient,savedRow)];
+    const requestedDate=params.get('date'),activeDate=mockupJournalStartDate(requestedDate)?requestedDate:state.draftDates[recipient]||currentDate();
+    const editIndex=params.get('entry'),savedRow=editIndex===null?state.savedJournals.find(x=>x.recipient===recipient&&x.date===activeDate&&!x.sourceKey&&!(state.deletedJournalKeys||[]).includes(JSON.stringify([recipient,x.date,x.text]))):journalRows()[Number(editIndex)],savedSchema=savedRow?.schema||(editIndex!==null&&state.journalSchemaSnapshots[journalSchemaKey(recipient,savedRow)]);
     $('[data-quick-checks]').innerHTML = (savedSchema?.quickChecks||getQuickChecks()).map((q,i)=>q.active?quickPreview(q,i,false):'').join('');
     const dateButton=$('[data-action="date"]');dateButton.dataset.value=currentDate();dateButton.querySelector('span').textContent=formatDate(currentDate());
     const templateButton=$('[data-options="journal-templates"] span');
     if(templateButton)templateButton.textContent=state.journalTemplates[state.recipients[recipient].templateIndex||0]?.name||'일지 템플릿 1';
     const config = savedSchema?.labels||state.configuration[recipient] || journalTemplateConfig(recipient).labels;
     if(config) $$('.journal-inline-title-input').forEach((el,i) => el.value=config[i]||el.value);
-    let draft = state.drafts[recipient] || {};
-    if(editIndex===null&&Object.entries(draft).some(([id,value])=>!id.startsWith('journal-field-label-')&&document.getElementById(id)?.type!=='range'&&value!==false&&value!==''&&value!==undefined&&!(id.endsWith('-selected')&&value!=='true'))){setDraftStatus('자동 저장한 내용을 복원했어요 · 일지 저장 전');}
-    if(editIndex===null){const requested=params.get('date'),date=state.draftDates[recipient]||(mockupJournalStartDate(requested)?requested:'');if(date){dateButton.dataset.value=date;dateButton.querySelector('span').textContent=formatDate(date);}if(date&&!mockupJournalDateAllowed(date,currentDate())){$('.journal-toolbar').insertAdjacentHTML('afterend','<aside class="journal-notice" data-journal-date-warning role="status"><div><strong>선택한 날짜에는 새 일지를 작성할 수 없어요</strong><span>오늘부터 3일 전까지 날짜를 선택해 주세요.</span></div></aside>');}}
+    const restored=state.draftDates[recipient]===activeDate||!state.draftDates[recipient]?state.drafts[recipient]:null;
+    let draft=restored||savedRow?.values||(savedRow?.text?{'journal-raw':savedRow.text}:{});
+    if(editIndex===null)journalSavedRecord=savedRow||null;
+    if(editIndex===null){const date=activeDate;if(date){dateButton.dataset.value=date;dateButton.querySelector('span').textContent=formatDate(date);}if(date&&!mockupJournalDateAllowed(date,currentDate())){$('.journal-toolbar').insertAdjacentHTML('afterend','<aside class="journal-notice" data-journal-date-warning role="status"><div><strong>선택한 날짜에는 새 일지를 작성할 수 없어요</strong><span>오늘부터 3일 전까지 날짜를 선택해 주세요.</span></div></aside>');}}
     if (editIndex !== null) {
       const row = journalRows()[Number(editIndex)];
       if (row) {
         draft = row.values&&typeof row.values==='object' ? row.values : {'journal-raw':row[2]};
         $('.page-header h1').innerHTML = '<span class="journal-title-prefix">저장한 </span>일지 수정';
         $('[data-options="recipients"]').disabled=true;$('[data-action="date"]').disabled=true;
-        setDraftStatus('수정한 내용은 일지 저장을 눌러 반영해 주세요');
-        const controls=$('.journal-actions>div:last-child');controls.insertAdjacentHTML('afterbegin','<button class="button danger" type="button" data-action="delete-journal">일지 삭제</button>');
+        $('.journal-page').insertAdjacentHTML('beforeend','<div class="journal-actions"><div><button class="button danger" type="button" data-action="delete-journal">일지 삭제</button></div></div>');
         $('[data-action="date"] span').textContent = formatDate(row[0]);
         $('[data-action="date"]').dataset.value = row[0];
       }
@@ -1726,23 +1773,27 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $$('.quick-check-slider').forEach(slider=>{const selected=$('input[type="hidden"]',slider)?.value==='true';slider.classList.toggle('is-selected',selected);const input=$('input[type="range"]',slider);$$('.quick-check-slider-ticks button',slider).forEach(button=>button.setAttribute('aria-pressed',String(selected&&button.textContent.trim()===input.value)));});
     $$('.journal-inline-title-input', $('#screen')).forEach(input => {input.readOnly=true;input.tabIndex=-1;const label=$('label',input.closest('.field'));if(label)label.textContent=input.value;});
     $$('.journal-toolbar .dropdown-trigger').forEach(button=>{const value=button.querySelector('span')?.textContent||'';button.setAttribute('aria-description',value);button.title=value;});
-    if(editIndex!==null&&journalRows()[Number(editIndex)])journalSavedSnapshot=journalSnapshot();
+    if(savedRow)journalSavedSnapshot=journalSnapshot();
     if(editIndex!==null&&!state.recipients[recipient]?.active){$('[data-quick-checks]').disabled=true;$$('.journal-memo-fields textarea').forEach(field=>field.readOnly=true);$('[data-options="journal-templates"]').disabled=true;}
     updateJournalSaveState();
+    if(editIndex===null&&restored&&journalHasContent()){
+      if(!savedRow)autoJournal();
+      else {journalSavedSnapshot=journalSnapshot();setDraftStatus('이전 작성 내용을 불러왔어요. 수정하면 자동으로 반영돼요.');}
+    }
   }
   function updateCounter(el) {
     const counter = el.id ? document.getElementById(el.id + '-limit') : null;
     if (counter && el.maxLength > 0) counter.textContent = `${el.value.length.toLocaleString('ko-KR')}/${el.maxLength.toLocaleString('ko-KR')}자`;
     if(el.matches('textarea')&&el.closest('.journal-memo-card')){el.style.height='96px';el.style.height=`${Math.min(320,Math.max(96,el.scrollHeight))}px`;}
   }
-  function captureDraft(save=true) {
-    const values = {}; $$('input[id],textarea[id]', $('#screen')).forEach(el => values[el.id] = (el.type==='radio'||el.type==='checkbox') ? el.checked : el.value);
-    if(params.get('entry')!==null)return values;
-    state.drafts[recipient] = values; state.draftDates[recipient]=$('[data-action="date"]')?.dataset.value||TODAY;if(save)persist(); return values;
+  function journalValues(){
+    const values={};
+    $$('input[id],textarea[id]', $('#screen')).forEach(el=>values[el.id]=(el.type==='radio'||el.type==='checkbox')?el.checked:el.value);
+    return values;
   }
   function aiEmbedNotifyDraft(){
     if(!aiEmbed||route!=='/journals/new'||window.parent===window)return;
-    const values=captureDraft(false),date=$('[data-action="date"]')?.dataset.value||currentDate();
+    const values=journalValues(),date=$('[data-action="date"]')?.dataset.value||currentDate();
     window.parent.postMessage({type:'careit-ai-draft',recipient,date,entry:params.get('entry'),values,raw:$('#journal-raw')?.value||'',dirty:journalDirty(),base:journalSavedSnapshot,shared:!!sharedAiBridge},location.protocol==='file:'?'*':location.origin);
   }
   function journalRows(index=recipient){return allJournalRows(index).filter(row=>!(state.deletedJournalKeys||[]).includes(JSON.stringify([index,row[0],row[2]])));}
@@ -1842,8 +1893,8 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       const drafts=recipients.flatMap(index=>{
         const date=state.draftDates?.[index],values=state.drafts?.[index];
         if(!date||!values||!mockupHomeJournalStatus(state,index,currentDate(),getQuickChecks(index)).draft)return [];
-        const preview=Object.entries(values).find(([id,value])=>(id==='journal-raw'||id.startsWith('journal-final'))&&typeof value==='string'&&value.trim())?.[1]||'퀵체크 작성 중';
-        return [{date,html:`<a class="record-row journal-row" data-date="${escapeHTML(date)}" href="#/journals/new?recipient=${index}"><strong class="record-name" title="${escapeHTML(state.recipients[index].name)}">${escapeHTML(state.recipients[index].name)}</strong><div class="record-draft-preview"><span class="record-draft-badge">임시저장</span><span class="record-preview">${escapeHTML(preview)}</span></div><time datetime="${escapeHTML(date)}">${recordDate(date)}</time></a>`}];
+        const preview=Object.entries(values).find(([id,value])=>(id==='journal-raw'||id.startsWith('journal-final'))&&typeof value==='string'&&value.trim())?.[1]||'퀵체크 기록';
+        return [{date,html:`<a class="record-row journal-row" data-date="${escapeHTML(date)}" href="#/journals/new?recipient=${index}"><strong class="record-name" title="${escapeHTML(state.recipients[index].name)}">${escapeHTML(state.recipients[index].name)}</strong><p class="record-preview">${escapeHTML(preview)}</p><time datetime="${escapeHTML(date)}">${recordDate(date)}</time></a>`}];
       });
       list.innerHTML=renderList([...drafts,...rows.map(({row,i,index})=>({date:row[0],html:`<a class="record-row journal-row" data-date="${row[0]}" href="#/journals/new?recipient=${index}&entry=${i}"><strong class="record-name" title="${escapeHTML(state.recipients[index].name)}">${escapeHTML(state.recipients[index].name)}</strong><p class="record-preview">${escapeHTML(row[2])}</p><time datetime="${row[0]}">${recordDate(row[0])}</time></a>`}))]);
     } else if (recordTab==='reports') {
@@ -1982,7 +2033,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       if(item.type==='journal-saved'&&index<0)return null;
       const hasDraft=item.type==='journal-draft'&&state.draftDates[item.recipient]===item.date&&mockupHomeJournalStatus(state,item.recipient,currentDate(),getQuickChecks(item.recipient)).draft;
       title=`${personName} · ${index>=0&&!hasDraft?'저장한 일지':'일지 작성'}`;
-      detail=`${formatShortDate(item.date)} 기록${hasDraft?' · 임시저장':''}`;
+      detail=`${formatShortDate(item.date)} 기록`;
       href=index>=0&&!hasDraft?`#/journals/new?recipient=${item.recipient}&entry=${index}`:`#/journals/new?recipient=${item.recipient}&date=${item.date}`;
     } else if(item.type==='report'){
       if(!personName)return null;
@@ -2013,8 +2064,15 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const people=singlePreview?activePeople.filter(person=>person.name==='그림책 샘플').concat(activePeople.filter(person=>person.name!=='그림책 샘플')).slice(0,1):activePeople;
     const today=currentDate();
     const week=mockupReportWeek(today,-1);
-    const statuses=people.map(person=>{const index=state.recipients.indexOf(person),rows=journalRows(index);return {...mockupHomeJournalStatus(state,index,today,getQuickChecks(index)),rows};});
-    const completedCount=statuses.filter(status=>status.done||status.rows.some(row=>row[0]===today)).length;
+    const statuses=people.map(person=>{
+      const index=state.recipients.indexOf(person),rows=journalRows(index);
+      const {done,draft,draftDate}=mockupHomeJournalStatus(state,index,today,getQuickChecks(index));
+      const todayIndex=rows.findIndex(row=>row[0]===today),todayDraft=draft&&draftDate===today;
+      const completed=done||todayIndex>=0||todayDraft;
+      const journalHref='#/journals/new?recipient='+index+(todayDraft||todayIndex<0?'&date='+today:'&entry='+todayIndex);
+      return {rows,completed,journalHref,journalStatus:completed?'작성 완료':'작성 전'};
+    });
+    const completedCount=statuses.filter(status=>status.completed).length;
     const dateText=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date());
     $('.home-header .page-kicker').textContent=dateText;
     $('.home-header h1').textContent=`안녕하세요, ${state.profile.name}님`;
@@ -2022,11 +2080,8 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $('.home-workspace-grid').classList.toggle('is-single',single);
     $('#home-today-title').textContent=single?'오늘의 기록':'관리대상별 기록';
     if(single){
-      const person=people[0],index=state.recipients.indexOf(person),{done,draft,draftDate,rows}=statuses[0];
-      const todayIndex=rows.findIndex(row=>row[0]===today),completed=done||todayIndex>=0;
-      const journalStatus=completed?'작성 완료':draft?'임시저장':'작성 전';
-      const journalAction=completed?'저장한 일지 보기':draft?'이어서 작성':'일지 작성하기';
-      const journalHref=completed&&todayIndex>=0?`#/journals/new?recipient=${index}&entry=${todayIndex}`:`#/journals/new?recipient=${index}`;
+      const person=people[0],index=state.recipients.indexOf(person),{rows,completed,journalHref,journalStatus}=statuses[0];
+      const journalAction=completed?'저장한 일지 보기':'일지 작성하기';
       const priorIndex=rows.findIndex(row=>row[0]<today),previousIndex=priorIndex>=0?priorIndex:(rows.length?0:-1),previous=previousIndex>=0?rows[previousIndex]:null;
       const free=singlePreview||!state.subscription||mockupSubscriptionPeriod(state.subscription,today).ended;
       const days=mockupReportDays(week,rows),existing=reportRecords(index).find(report=>report.from===week.from&&report.to===week.to);
@@ -2040,17 +2095,14 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     }
     $('[data-home-today-summary]').textContent=people.length?`오늘 일지 ${completedCount}/${people.length}명 완료`:'관리대상을 추가하고 기록을 시작해요';
     const homeRows=people.map((person,position)=>{
-      const index=state.recipients.indexOf(person),{done,draft,draftDate,rows}=statuses[position];
-      const todayIndex=rows.findIndex(row=>row[0]===today),completed=done||todayIndex>=0;
-      const journalStatus=completed?'작성 완료':draft?'임시저장':'작성 전';
-      const journalAction=completed?'보기':draft?'이어서 작성':'작성하기';
-      const journalHref=completed&&todayIndex>=0?`#/journals/new?recipient=${index}&entry=${todayIndex}`:`#/journals/new?recipient=${index}`;
+      const index=state.recipients.indexOf(person),{rows,completed,journalHref,journalStatus}=statuses[position];
+      const journalAction=completed?'보기':'작성하기';
       const days=mockupReportDays(week,rows),existing=reportRecords(index).find(report=>report.from===week.from&&report.to===week.to);
       const eligibility=mockupReportEligibility(week,today,days),domains=currentScoring(index).domains,validTemplate=domains.length>=3&&domains.length<=5&&domains.every(domain=>domain.questions.length>=5);
       const reportStatus=existing?'생성 완료':eligibility.allowed?(validTemplate?'생성 가능':'템플릿 확인'):`일지 ${days}일 · 3일 필요`;
       const reportAction=existing?'보기':eligibility.allowed?(validTemplate?'만들기':'확인하기'):'확인하기';
       const reportHref=existing?`#/reports?recipient=${index}&report=${encodeURIComponent(existing.id)}`:`#/reports?recipient=${index}&week=latest`;
-      return `<tr><th scope="row" class="home-today-name">${escapeHTML(person.name)}</th><td><a class="home-status-link" href="${journalHref}" aria-label="${escapeHTML(person.name)} 오늘 일지 ${journalStatus}, ${journalAction}"><span class="home-status-label">일지</span><span class="home-status-value${completed?' is-complete':draft?' is-ready':' is-action'}">${journalStatus}</span></a></td><td><a class="home-status-link" href="${reportHref}" aria-label="${escapeHTML(person.name)} 주간 리포트 ${reportStatus}, ${reportAction}"><span class="home-status-label">리포트</span><span class="home-status-value${existing?' is-complete':eligibility.allowed&&validTemplate?' is-ready':''}">${reportStatus}</span></a></td></tr>`;
+      return `<tr><th scope="row" class="home-today-name"><span title="${escapeHTML(person.name)}">${escapeHTML(person.name)}</span></th><td><a class="home-status-link" href="${journalHref}" aria-label="${escapeHTML(person.name)} 오늘 일지 ${journalStatus}, ${journalAction}"><span class="home-status-label">일지</span><span class="home-status-value${completed?' is-complete':' is-action'}">${journalStatus}</span></a></td><td><a class="home-status-link" href="${reportHref}" aria-label="${escapeHTML(person.name)} 주간 리포트 ${reportStatus}, ${reportAction}"><span class="home-status-label">리포트</span><span class="home-status-value${existing?' is-complete':eligibility.allowed&&validTemplate?' is-ready':''}">${reportStatus}</span></a></td></tr>`;
     }).join('');
     $('[data-home-today-list]').innerHTML=homeRows?`<table class="home-status-table"><thead><tr><th scope="col">관리대상</th><th scope="col">오늘 일지</th><th scope="col">주간 리포트</th></tr></thead><tbody>${homeRows}</tbody></table>`:'<p class="home-widget-empty">아직 관리대상이 없어요. <a href="#/recipients">관리대상 추가하기</a></p>';
     renderRecentVisits();
@@ -2065,20 +2117,20 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       return `<article class="card template-library-card"><div class="template-library-content"><h3>${escapeHTML(title)}</h3><p>${summary}</p><p>관리대상 ${count}명 연결됨</p></div><button class="button secondary" type="button" data-open-iep="${id}" aria-label="${escapeHTML(title)} 편집">편집</button></article>`;
     });
     content.innerHTML=`<section class="template-library" aria-labelledby="iep-templates-title"><h2 id="iep-templates-title">IEP 템플릿</h2><div class="template-library-grid">${cards.join('')}</div></section>`;
-    content.querySelectorAll('[data-open-iep]').forEach(button=>button.onclick=()=>{
-      const id=button.dataset.openIep;
+    content.querySelectorAll('[data-open-iep]').forEach(button=>button.onclick=()=>openIepEditor(content,button.dataset.openIep));
+  }
+  function openIepEditor(content,id){
       semesterIep.prepareTemplate(id,base=>{
         content.innerHTML='<section class="iep-page"></section>';
         semesterIep.mount(content.firstElementChild,-1,{id,base,close:()=>renderIepLibrary(content)});
       },true);
-    });
   }
   function renderRecipients() {
     const content=$('[data-recipient-content]');
     const active=state.recipients.filter(r=>r.active&&!r.deleted).length,limit=mockupRecipientCapacity(state,currentDate());
     $$('[data-recipient-tab]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.recipientTab===recipientTab)));
     if(recipientTab==='recipients'){
-      content.innerHTML=`<div class="recipient-list-heading"><h2>관리대상 <span>${active}/${limit}명 활성</span></h2><button class="button primary add-recipient-button" type="button" data-action="add-recipient" ${active>=limit?'disabled title="현재 요금제의 관리대상 한도에 도달했어요"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>관리대상 추가</button></div>${active>limit?`<div class="recipient-limit-notice"><div class="recipient-limit-copy"><strong>계속 이용할 관리대상을 선택해 주세요</strong><p>현재 요금제에서는 ${limit}명까지 이용할 수 있어요. 선택하지 않은 대상의 기록은 보관돼요.</p></div><button class="button secondary" type="button" data-action="choose-active-recipients">관리대상 선택</button></div>`:''}<div class="recipient-grid recipient-memo-grid">${state.recipients.map((r,i)=>{const templateName=state.journalTemplates[r.templateIndex||0]?.name||'일지 템플릿 1',reportName=state.reportTemplates[i]||'누리과정';return r.deleted?'':`<article class="card recipient-memo-card${r.active?'':' is-inactive'}"><header class="recipient-memo-card-heading"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${r.active?'':'<span class="recipient-card-status">비활성화</span>'}<button class="button secondary" type="button" data-action="edit-recipient-card" data-index="${i}" aria-label="${escapeHTML(r.name)} 편집">편집</button></header><dl class="recipient-memo-card-info"><div><dt>일지 템플릿</dt><dd title="${escapeHTML(templateName)}">${escapeHTML(templateName)}</dd></div><div><dt>리포트 템플릿</dt><dd title="${escapeHTML(reportName)}">${escapeHTML(reportName)}</dd></div><div><dt>IEP 템플릿</dt><dd>${escapeHTML(semesterIep.templates[semesterIep.selectedTemplate(i)])}</dd></div></dl></article>`}).join('')}</div>`;
+      content.innerHTML=`<div class="recipient-list-heading"><h2>관리대상 <span>${active}/${limit}명 활성</span></h2><button class="button primary add-recipient-button" type="button" data-action="add-recipient" ${active>=limit?'disabled title="현재 요금제의 관리대상 한도에 도달했어요"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>관리대상 추가</button></div>${active>limit?`<div class="recipient-limit-notice"><div class="recipient-limit-copy"><strong>계속 이용할 관리대상을 선택해 주세요</strong><p>현재 요금제에서는 ${limit}명까지 이용할 수 있어요. 선택하지 않은 대상의 기록은 보관돼요.</p></div><button class="button secondary" type="button" data-action="choose-active-recipients">관리대상 선택</button></div>`:''}<div class="recipient-grid recipient-memo-grid">${state.recipients.map((r,i)=>{const templateName=state.journalTemplates[r.templateIndex||0]?.name||'일지 템플릿 1',reportName=state.reportTemplates[i]||'누리과정';return r.deleted?'':`<article class="card recipient-memo-card${r.active?'':' is-inactive'}"><header class="recipient-memo-card-heading"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${r.active?'':'<span class="recipient-card-status">비활성화</span>'}<button class="button secondary" type="button" data-action="edit-recipient-card" data-index="${i}" aria-label="${escapeHTML(r.name)} 편집">편집</button></header><dl class="recipient-memo-card-info"><div><dt>일지 템플릿</dt><dd title="${escapeHTML(templateName)}">${escapeHTML(templateName)}</dd></div><div><dt>리포트 템플릿</dt><dd title="${escapeHTML(reportName)}">${escapeHTML(reportName)}</dd></div><div class="iep-assignment"><dt>IEP 템플릿</dt><dd>${escapeHTML(semesterIep.templates[semesterIep.selectedTemplate(i)])}</dd></div></dl></article>`}).join('')}</div>`;
     }else if(recipientTab==='iep'){renderIepLibrary(content);
     }else if(recipientTab==='journal'){
       content.innerHTML=`<section class="template-library" aria-labelledby="journal-templates-title"><h2 id="journal-templates-title">일지 템플릿</h2><div class="template-library-grid">${state.journalTemplates.map((template,index)=>{const users=state.recipients.filter(r=>!r.deleted&&(r.templateIndex||0)===index).length;return `<article class="card template-library-card"><div class="template-library-content"><h3 title="${escapeHTML(template.name)}">${escapeHTML(template.name)}</h3><p>퀵체크 항목 ${template.quickChecks}개</p><p>관리대상 ${users}명 연결됨</p></div><button class="button secondary" type="button" data-action="journal-template-edit" data-index="${index}" aria-label="${escapeHTML(template.name)} 편집">편집</button></article>`;}).join('')}</div></section>`;
@@ -2152,20 +2204,28 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $('span',iepButton).textContent=semesterIep.templates[iepButton.dataset.value];
     iepButton.setAttribute('aria-label',index===null?'새 대상 IEP 템플릿':'IEP 템플릿');
     $('#recipient-form-title').textContent=index===null?'관리대상 추가하기':'관리대상 수정';
-    $('#recipient-form button[type=submit]').textContent=index===null?'추가하기':'저장하기';
+    $('#recipient-form button[type=submit]').hidden=index!==null;
+    $('#recipient-form button[type=submit]').textContent='추가하기';
     $('#recipient-name').value=r.name||'';
     $('#recipient-name-limit').textContent=`${(r.name||'').length}/20자`;
     const journalButton=$('#recipient-journal-template'),reportButton=$('#recipient-report-template');
     journalButton.dataset.value=String(r.templateIndex||0);$('span',journalButton).textContent=state.journalTemplates[r.templateIndex||0]?.name||'일지 템플릿 1';
     reportButton.dataset.value=state.reportTemplates[index]||'누리과정';$('span',reportButton).textContent=reportButton.dataset.value;
     journalButton.setAttribute('aria-label',index===null?'새 대상 일지 템플릿':'일지 템플릿');reportButton.setAttribute('aria-label',index===null?'새 대상 리포트 템플릿':'리포트 템플릿');
-    $('[data-recipient-cancel]').hidden=index!==null;$('[data-action="delete-recipient"]').hidden=index===null;
+    $('[data-recipient-cancel]').textContent=index===null?'취소':'닫기';
+    $('.recipient-detail-footer').classList.toggle('editing-recipient',index!==null);
+    $('[data-action="delete-recipient"]').hidden=index===null;
     const toggle=$('[data-action="form-toggle-recipient"]');toggle.hidden=index===null||r.active;toggle.textContent='활성화';
     recipientFormSnapshot=recipientFormValues();updateRecipientFormSave();
     const modal=$('.recipient-form-dialog');modal.oncancel=e=>{e.preventDefault();closeRecipientForm();};modal.showModal();$('#recipient-name').focus();
   }
   function recipientFormValues(){return JSON.stringify([$('#recipient-name').value,$('#recipient-journal-template').dataset.value,$('#recipient-report-template').dataset.value,$('#recipient-iep-template').dataset.value]);}
-  function closeRecipientForm(){const modal=$('.recipient-form-dialog');if(recipientFormValues()!==recipientFormSnapshot)confirmClose(()=>$('#recipient-form').requestSubmit(),()=>modal.close());else modal.close();}
+  function closeRecipientForm(){
+    const modal=$('.recipient-form-dialog');
+    if(recipientFormValues()===recipientFormSnapshot){modal.close();return;}
+    if(editingRecipient!==null&&$('#recipient-name').value.trim()){ $('#recipient-form').requestSubmit();return; }
+    dialog('편집을 취소할까요?','<p>입력 중인 내용이 사라져요.</p>','편집 취소',()=>modal.close(),true);
+  }
   function updateRecipientFormSave(){const button=$('#recipient-form button[type=submit]');if(button)button.disabled=editingRecipient!==null&&recipientFormValues()===recipientFormSnapshot;}
   function showRecipient(index) {
     detailRecipient = index; const r = state.recipients[index];
@@ -2247,7 +2307,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(kind==='time-period')choices=['오전','오후'].map(label=>({label,value:label}));
     else if(kind==='journal-templates'||kind==='configuration-templates')choices=state.journalTemplates.map((template,value)=>({label:template.name,value}));
     else if(kind==='recipient-form-journal')choices=state.journalTemplates.map((template,value)=>({label:template.name,value}));
-    else if(kind==='recipient-form-iep')choices=Object.entries(semesterIep.templates).map(([value,label])=>({value,label}));
+    else if(kind==='recipient-form-iep'||kind==='iep-library')choices=Object.entries(semesterIep.templates).map(([value,label])=>({value,label}));
     else if(kind==='recipient-form-report')choices=LIVE_SCORING.map((template,i)=>state.reportTemplateConfigs?.[i]?.title||template.title).map(label=>({label,value:label}));
     else if(kind==='score-domains')choices=scoreDraft.domains.map((domain,value)=>({label:domain.name||'이름 없는 영역',value}));
     else if(kind==='report-templates'||kind==='score-templates')choices=LIVE_SCORING.map((template,value)=>({label:state.reportTemplateConfigs?.[value]?.title||template.title,value}));
@@ -2269,12 +2329,15 @@ function mockupHomeJournalStatus(state, index, today, checks) {
         if(kind==='recipients') {
           const change=()=>{params.set('recipient',choice.value);params.delete('entry');params.delete('report');routeTo('#'+route+'?'+params);};
           if(route==='/journals/new'&&choice.value!==recipient&&journalDirty())confirmJournalNavigation(change);else if(configurationDirty())confirmConfigurationNavigation(change);else change();
+        }else if(kind==='iep-library'){
+          if(choice.value!==button.dataset.value)openIepEditor(button.closest('[data-recipient-content]'),choice.value);
         }else if(kind==='iep-select'){
           const select=document.getElementById(button.dataset.iepSelect);if(!select)return;select.value=choice.value;$('span',button).textContent=choice.label;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));
         }else if(kind==='record-types'){
           recordTab=choice.value;params.set('recipient',params.get('recipient')==='all'?'all':String(recipient));params.set('tab',recordTab);routeTo('#/records?'+params);
         }else if(kind==='recipient-form-journal'||kind==='recipient-form-report'||kind==='recipient-form-iep'){
           button.dataset.value=String(choice.value);$('span',button).textContent=choice.label;updateRecipientFormSave();
+          if(editingRecipient!==null)$('#recipient-form').requestSubmit();
         }else if(kind==='time-period'){
           const time=button.closest('.timefield');button.dataset.value=choice.value;$('span',button).textContent=choice.label;syncTimeInput(time);$('input[id$="-period"]',time).dispatchEvent(new Event('change',{bubbles:true}));
         }else if(kind==='recipient-age-band'){
@@ -2291,7 +2354,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
           if(changed&&journalDirty())confirmJournalNavigation(change);else change();
         }else if(kind==='saved-journals'){const change=()=>routeTo(`#/journals/new?recipient=${recipient}&entry=${choice.value}`);if(journalDirty())confirmJournalNavigation(change);else change();}
         else if(kind==='report-templates')dialog('관찰 기준을 바꿀까요?',`<p>선택한 공통 템플릿을 새 리포트에 적용해요. 기존 리포트는 바뀌지 않아요.${state.scoring[recipient]?' 현재 대상의 개별 기준은 선택한 공통 기준으로 바뀌어요.':''}</p>`,'저장하고 적용',async()=>{const previous=state.scoring[recipient],oldTitle=state.reportTemplates[recipient];delete state.scoring[recipient];state.reportTemplates[recipient]=choice.label;if(!await persist()){if(previous)state.scoring[recipient]=previous;state.reportTemplates[recipient]=oldTitle;return;}button.querySelector('span').textContent=choice.label;const summary=$('.report-template-summary');if(summary)summary.textContent=`영역 ${currentScoring().domains.length}개 · 문항 ${currentScoring().domains.reduce((total,domain)=>total+domain.questions.length,0)}개`;updateReportPeriod();});
-        else if(kind==='quick-type'){readQuickDraft();quickDraft.type=choice.label;drawQuickEditor();}
+        else if(kind==='quick-type'){readQuickDraft();quickDraft.type=choice.label;drawQuickEditor();saveQuickInput();}
         else if(kind==='score-domains'){readScoreDraft();scoreCurrentDomain=Number(choice.value);drawScoring();$('.score-area-mobile-select .dropdown-trigger')?.focus();}
         else if(kind==='score-templates'){readScoreDraft();const change=()=>{editingReportTemplateIndex=choice.value;scoreDraft=copy(state.reportTemplateConfigs?.[choice.value]||scoreSeed(choice.value));scoreSnapshot=JSON.stringify(scoreDraft);scoreCurrentDomain=0;if(route==='/recipients/scoring'){params.set('template',String(choice.value));history.replaceState(null,'','#'+route+'?'+params);}drawScoring();};if(JSON.stringify(scoreDraft)!==scoreSnapshot)confirmScoreNavigation(change);else change();}
       });menu.append(option);
@@ -2393,9 +2456,14 @@ function mockupHomeJournalStatus(state, index, today, checks) {
         if(!selectingEnd||date<rangeFrom){rangeFrom=date;rangeTo='';selectingEnd=true;draw(date);return;}
         commitRange(rangeFrom,date);return;
       }
+      else if(route==='/journals/new'){
+        closePopups(true);
+        const change=()=>{params.set('date',date);history.replaceState(null,'','#'+route+'?'+params);render();};
+        if(journalDirty())confirmJournalNavigation(change);else change();
+        return;
+      }
       else {button.dataset.value=date;button.querySelector('span').textContent=formatDate(date);}
       closePopups(true);filterRecords();
-      if(route==='/journals/new'){$('[data-journal-date-warning]')?.remove();captureDraft();recordRecentVisit();setDraftStatus('작성 내용은 이 브라우저에 자동 보관돼요.');updateJournalSaveState();if(!aiEmbed)syncAiJournal();aiEmbedNotifyDraft();}
     };
     const draw=(focusDate)=>{
       const days=new Date(year,month+1,0).getDate(),offset=isReportRange?0:new Date(year,month,1).getDay();
@@ -2447,29 +2515,30 @@ function mockupHomeJournalStatus(state, index, today, checks) {
       if(e.key==='Tab'){const nodes=$$('button:not(:disabled)',popup).filter(b=>b.tabIndex>=0);const i=nodes.indexOf(document.activeElement);if((e.shiftKey&&i===0)||(!e.shiftKey&&i===nodes.length-1)){e.preventDefault();closePopups(true);}}
     });
   }
-  async function saveJournal() {
+  async function saveJournal(auto=false) {
     if(journalSaving)return;
     if(!state.recipients[recipient]?.active||state.recipients[recipient]?.deleted){toast('활성 관리대상만 일지를 저장할 수 있어요.');return;}
     const date=$('[data-action="date"]').dataset.value||currentDate();
     if(params.get('entry')===null&&!mockupJournalDateAllowed(date,currentDate())){toast('오늘부터 3일 전까지 날짜를 선택해 주세요.');$('[data-action="date"]').focus();return;}
     const invalidTime=$$('.timefield',$('[data-quick-checks]')).find(time=>{const parts=$$('input[type="number"]',time);return parts.some(part=>part.value!=='')&&(!$('input[type="hidden"]',time).value);});
-    if(invalidTime){const error=$('.timefield-error',invalidTime);error.hidden=false;const invalid=$$('input[type="number"]',invalidTime).find(part=>!part.value||!part.checkValidity());invalid?.setAttribute('aria-invalid','true');invalid?.focus();return;}
+    if(invalidTime){const error=$('.timefield-error',invalidTime);error.hidden=false;const invalid=$$('input[type="number"]',invalidTime).find(part=>!part.value||!part.checkValidity());invalid?.setAttribute('aria-invalid','true');if(!auto)invalid?.focus();return;}
     const invalidDuration=$$('.quick-check-duration input[type="number"]',$('[data-quick-checks]')).find(input=>input.value!==''&&!input.checkValidity());
-    if(invalidDuration){invalidDuration.setAttribute('aria-invalid','true');$('.quick-check-duration-error',invalidDuration.closest('.quick-check-duration')).hidden=false;invalidDuration.focus();return;}
+    if(invalidDuration){invalidDuration.setAttribute('aria-invalid','true');$('.quick-check-duration-error',invalidDuration.closest('.quick-check-duration')).hidden=false;if(!auto)invalidDuration.focus();return;}
     const row=params.get('entry')===null?null:journalRows()[Number(params.get('entry'))],schema=row?.schema||state.journalSchemaSnapshots[journalSchemaKey(recipient,row)]||{quickChecks:copy(getQuickChecks()),labels:copy(state.configuration[recipient]||journalTemplateConfig(recipient).labels)};
-    const values=captureDraft(false); let text=Object.entries(values).filter(([id,v])=>id.startsWith('journal-')&&!id.includes('field-label')&&typeof v==='string'&&v.trim()).map(([,v])=>v).join('\n');
+    const values=journalValues(); let text=Object.entries(values).filter(([id,v])=>id.startsWith('journal-')&&!id.includes('field-label')&&typeof v==='string'&&v.trim()).map(([,v])=>v).join('\n');
     if(!text.trim())text=schema.quickChecks.flatMap((q,i)=>{if(!q.active)return [];const field=$$('.quick-check-field',$('[data-quick-checks]')).find(x=>$('legend span',x)?.textContent===q.name);if(!field)return [];const checked=$$('input:checked',field).map(x=>x.value);let value=checked.join(', ');if(!value&&q.type==='시각')value=$('input[type="hidden"]',field)?.value||'';if(!value&&q.type==='시간 길이')value=$$('input[type="number"]',field).map((x,j)=>x.value?`${x.value}${['시간','분','초'][j]}`:'').filter(Boolean).join(' ');if(!value&&q.type==='척도'&&$('.quick-check-slider',field)?.classList.contains('is-selected'))value=$('input[type="range"]',field).value;if(!value&&q.type!=='척도')value=$('textarea,input[type="number"]',field)?.value||'';return value?[`${q.name}: ${value}`]:[];}).join(' · ');
-    if(!text.trim()){toast('작성한 내용을 입력해 주세요.');$('#journal-raw').focus();return;}
+    if(!text.trim()&&!auto){toast('작성한 내용을 입력해 주세요.');$('#journal-raw').focus();return;}
     const sourceKey=row?(row.sourceKey||JSON.stringify([recipient,row[0],row[2]])):null;
-    let existing=(journalSavedRecord?.recipient===recipient&&journalSavedRecord.date===date?journalSavedRecord:null)||state.savedJournals.find(x=>x.recipient===recipient&&(row?(row.sourceKey?x.sourceKey===row.sourceKey:x.date===row[0]&&x.text===row[2]):x.date===date&&!x.sourceKey));
+    let existing=(journalSavedRecord?.recipient===recipient&&journalSavedRecord.date===date?journalSavedRecord:null)||state.savedJournals.find(x=>x.recipient===recipient&&(row?(row.sourceKey?x.sourceKey===row.sourceKey:x.date===row[0]&&x.text===row[2]):x.date===date&&!x.sourceKey&&!(state.deletedJournalKeys||[]).includes(JSON.stringify([recipient,x.date,x.text]))));
+    if(!text.trim()&&!existing){journalSavedSnapshot=null;return !journalHasContent();}
     const previousRecord=existing?{...existing}:null,previousCount=state.recipients[recipient].count;
     if(existing)Object.assign(existing,{text,values,schema});else{existing={recipient,date,text,values,schema,...(sourceKey?{sourceKey}:{})};state.savedJournals.unshift(existing);if(!row)state.recipients[recipient].count++;}
     const previousDraft=state.drafts[recipient],previousDraftDate=state.draftDates[recipient],aiDraftKey=row&&currentJournalPreview()?aiFrameKey(currentJournalPreview()):null,previousAiDraft=aiDraftKey&&aiChat.editDrafts?.[aiDraftKey];
-    if(aiDraftKey&&aiChat.editDrafts)delete aiChat.editDrafts[aiDraftKey];if(!row){delete state.drafts[recipient];delete state.draftDates[recipient];}
+    if(aiDraftKey&&aiChat.editDrafts)delete aiChat.editDrafts[aiDraftKey];if(!row&&(!previousDraftDate||previousDraftDate===date)){delete state.drafts[recipient];delete state.draftDates[recipient];}
     const savedSnapshot=journalSnapshot();journalSaving=true;updateJournalSaveState();
     if(!await persist()){if(previousRecord)Object.assign(existing,previousRecord);else state.savedJournals=state.savedJournals.filter(item=>item!==existing);state.recipients[recipient].count=previousCount;if(aiDraftKey&&previousAiDraft)(aiChat.editDrafts||={})[aiDraftKey]=previousAiDraft;if(!row&&!state.drafts[recipient]){state.drafts[recipient]=previousDraft;state.draftDates[recipient]=previousDraftDate;}journalSaving=false;setDraftStatus('저장하지 못했어요. 다시 시도해 주세요.');updateJournalSaveState();return;}
-    journalSavedRecord=existing;journalSavedSnapshot=savedSnapshot;journalSaving=false;updateJournalSaveState();toast('일지를 저장했어요.');
-    if(aiEmbed&&window.parent!==window)window.parent.postMessage({type:'careit-ai-journal-saved',recipient,date,record:copy(existing),previous:copy(previousRecord),shared:!!sharedAiBridge},location.protocol==='file:'?'*':location.origin);
+    journalSavedRecord=existing;journalSavedSnapshot=savedSnapshot;journalSaving=false;updateJournalSaveState();if(!auto)toast('일지를 저장했어요.');
+    if(aiEmbed&&window.parent!==window)window.parent.postMessage({type:'careit-ai-journal-saved',auto,recipient,date,record:copy(existing),previous:copy(previousRecord),shared:!!sharedAiBridge},location.protocol==='file:'?'*':location.origin);
     return true;
   }
   async function exportHTML({save=true}={}) {
@@ -2565,7 +2634,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(action==='close-dialog'){if(pendingNavigation&&aiPreviewNavigationPending)cancelAiPendingNavigation();pendingNavigation=null;pendingClose=null;confirmAction=null;$('#mockup-dialog').close();}
     else if(action==='save-journal')saveJournal();
     else if(action==='delete-journal'){const row=journalRows()[Number(params.get('entry'))];if(row)dialog('일지를 삭제할까요?','<p>저장한 일지는 30일 동안 휴지통에서 복원할 수 있어요</p>','삭제',async()=>{const key=JSON.stringify([recipient,row[0],row[2]]);(state.deletedJournalKeys||=[]).push(key);state.trash.push({type:'journal',recipient,date:row[0],title:row[1]+' 일지',key});if(!await persist())return;routeTo('#/records?recipient='+recipient);toast('일지를 휴지통으로 옮겼어요.');},true);}
-    else if(action==='home-guide')dialog('케어릿 이용 방법','<ol class="home-guide-steps"><li><strong>관리대상 선택</strong><p>기록할 관리대상과 일지 템플릿을 선택해요.</p></li><li><strong>일지 작성</strong><p>퀵체크와 오늘의 일지를 작성하고 저장해요.</p></li><li><strong>주간 리포트 확인</strong><p>금요일부터 목요일까지 기록한 일지가 3일 이상이면 다음 날부터 리포트를 만들 수 있어요.</p></li></ol>');
+    else if(action==='home-guide')dialog('케어릿 이용 방법','<ol class="home-guide-steps"><li><strong>관리대상 선택</strong><p>기록할 관리대상과 일지 템플릿을 선택해요.</p></li><li><strong>일지 작성</strong><p>퀵체크와 일지 내용은 입력하면 자동으로 저장돼요.</p></li><li><strong>주간 리포트 확인</strong><p>금요일부터 목요일까지 기록한 일지가 3일 이상이면 다음 날부터 리포트를 만들 수 있어요.</p></li></ol>');
     else if(action==='add-recipient'){if(!recipientHasCapacity())showRecipientLimit();else openRecipientForm();}
     else if(action==='cancel-recipient')closeRecipientForm();
     else if(action==='choose-active-recipients')chooseActiveRecipients();
@@ -2575,7 +2644,12 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(action==='close-recipient')$('#recipient-dialog').close();
     else if(action==='edit-recipient'){$('#recipient-dialog').close();openRecipientForm(detailRecipient);}
     else if(action==='edit-recipient-card'){openRecipientForm(Number(button.dataset.index));}
-    else if(action==='toggle-template-name'){const form=$('#configuration-template-name'),input=$('#template-name'),open=!form.classList.contains('is-renaming');if(!open){const index=Math.max(0,Number(params.get('template')||1)-1);input.value=state.journalTemplates[index]?.name||'';input.dispatchEvent(new Event('input',{bubbles:true}));}form.classList.toggle('is-renaming',open);button.textContent=open?'취소':'이름 수정';button.setAttribute('aria-expanded',String(open));if(open)input.focus();}
+    else if(action==='toggle-template-name'){
+      const form=$('#configuration-template-name'),input=$('#template-name'),open=!form.classList.contains('is-renaming');
+      if(!open&&!await flushEditor()){input.focus();return;}
+      form.classList.toggle('is-renaming',open);button.textContent=open?'완료':'수정';button.setAttribute('aria-expanded',String(open));
+      if(open){input.focus();input.select();}
+    }
     else if(action==='journal-template-edit'){routeTo(`#/settings/configuration?recipient=${recipient}&template=${Number(button.dataset.index)+1}`);}
     else if(action==='report-template-edit'){openScoring(true,Number(button.dataset.index));}
     else if(action==='edit-account-name'){const row=button.closest('.account-profile-row'),value=$('.account-value',row);row.classList.add('is-editing');value.innerHTML=`<input id="account-name" aria-label="이름" maxlength="100" autocomplete="name" value="${escapeHTML(state.profile.name)}"><button class="button secondary" type="button" data-action="cancel-account-name">취소</button>`;const input=$('#account-name',row);input.focus();input.setSelectionRange(input.value.length,input.value.length);}
@@ -2605,18 +2679,17 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   document.addEventListener('submit',async e=>{
     e.preventDefault();
     if(e.target.id==='ai-chat-form'){sendAiChat($('#ai-chat-input').value);return;}
-    if(e.target.id==='quick-edit-form'){saveQuick();return;}
-    if(e.target.id==='score-edit-form'){saveScoring();return;}
-    if(e.target.id==='configuration-form'){saveConfiguration();return;}
+    if(e.target.id==='quick-edit-form'){saveQuick(true);return;}
+    if(e.target.id==='configuration-template-name'){if(e.target.classList.contains('is-renaming'))$('[data-action="toggle-template-name"]',e.target).click();return;}
+    if(['score-edit-form','configuration-form'].includes(e.target.id)){await flushEditor();return;}
     if(e.target.id==='mock-password-form'){await changeMockPassword(e.target);return;}
-    if(e.target.id==='configuration-template-name'){const index=Math.max(0,Number(params.get('template')||1)-1),name=$('#template-name').value.trim();if(!name)return;state.journalTemplates[index].name=name;if(await persist()){ $('button[type=submit]',e.target).disabled=true;$('[data-options="configuration-templates"] span').textContent=name;e.target.classList.remove('is-renaming');const rename=$('[data-action="toggle-template-name"]',e.target);rename.textContent='이름 수정';rename.setAttribute('aria-expanded','false');if(matchMedia('(max-width:767px)').matches)rename.focus();toast('템플릿 이름을 저장했어요.');}return;}
     if(e.target.id!=='recipient-form')return;
     if(editingRecipient===null&&!recipientHasCapacity()){showRecipientLimit();return;}
     const name=$('#recipient-name').value.trim();if(!name){$('#recipient-name').focus();return;}
     const templateIndex=Number($('#recipient-journal-template').dataset.value),reportTemplate=$('#recipient-report-template').dataset.value;
     const index=editingRecipient===null?state.recipients.length:editingRecipient;
     const iepId=$('#recipient-iep-template').dataset.value;
-    if(!state.iep.personalTemplates?.[iepId]&&['p1','p2'].includes(iepId)){
+    if(!phone.matches&&iepId!==semesterIep.selectedTemplate(index)&&!state.iep.personalTemplates?.[iepId]&&['p1','p2'].includes(iepId)){
       semesterIep.prepareTemplate(iepId,()=>$('#recipient-form').requestSubmit());return;
     }
     const journalChanged=editingRecipient!==null&&(state.recipients[index].templateIndex||0)!==templateIndex,reportChanged=editingRecipient!==null&&(state.reportTemplates[index]||'누리과정')!==reportTemplate;
@@ -2626,7 +2699,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const previous=editingRecipient===null?null:{recipient:{...state.recipients[index]},quick:state.quickChecks[index],configuration:state.configuration[index],scoring:state.scoring[index],report:state.reportTemplates[index]};
     if(editingRecipient!==null){if(journalChanged){preserveJournalSchemas(state.recipients[index].templateIndex||0);delete state.quickChecks[index];delete state.configuration[index];}if(reportChanged)delete state.scoring[index];Object.assign(state.recipients[index],{name,templateIndex});}else state.recipients.push({name,templateIndex,count:0,date:currentDate().replaceAll('-','/'),active:true});
     state.reportTemplates[index]=reportTemplate;
-    const undoIep=semesterIep.assignTemplate(index,iepId);
+    const undoIep=phone.matches||iepId===semesterIep.selectedTemplate(index)?()=>{}:semesterIep.assignTemplate(index,iepId);
     if(!await persist()){undoIep();if(previous){state.recipients[index]=previous.recipient;for(const [key,value] of [['quickChecks',previous.quick],['configuration',previous.configuration],['scoring',previous.scoring],['reportTemplates',previous.report]]){if(value===undefined)delete state[key][index];else state[key][index]=value;}}else{state.recipients.pop();delete state.reportTemplates[index];}return;}$('.recipient-form-dialog').close();renderRecipients();toast('관리대상을 저장했어요.');
   });
   const timeInputValues=new WeakMap();
@@ -2656,16 +2729,27 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if(el.matches('.timefield input[type="number"]')){if(!allowedTimeInput(el))el.value=timeInputValues.get(el)??'';else timeInputValues.set(el,el.value);syncTimeInput(el.closest('.timefield'));}
     if(el.matches('.quick-check-duration input[type="number"]')){el.removeAttribute('aria-invalid');const duration=el.closest('.quick-check-duration');if($$('input',duration).every(input=>input.checkValidity()))$('.quick-check-duration-error',duration).hidden=true;}
     if(el.id==='quick-min'||el.id==='quick-max'){const error=$('#quick-scale-error');if(error)error.hidden=true;$('#quick-min')?.removeAttribute('aria-invalid');$('#quick-max')?.removeAttribute('aria-invalid');}
-    if(el.closest('#recipient-form'))updateRecipientFormSave();
+    if(el.closest('#recipient-form')){
+      updateRecipientFormSave();
+      if(editingRecipient!==null&&el.id==='recipient-name'&&el.value.trim()){
+        const index=editingRecipient;
+        state.recipients[index].name=el.value.trim();
+        const snapshot=JSON.parse(recipientFormSnapshot);snapshot[0]=el.value;recipientFormSnapshot=JSON.stringify(snapshot);
+        persist();
+        const card=$('[data-action="edit-recipient-card"][data-index="'+index+'"]');
+        if(card){card.closest('header').querySelector('h2').textContent=el.value.trim();card.setAttribute('aria-label',el.value.trim()+' 편집');}
+      }
+    }
     if(el.closest('#score-edit-form')){if(el.matches('.score-question-list textarea'))sizeScoreQuestion(el);updateScoreSave();$$('[data-score-status]').forEach(status=>status.textContent='');}
     if(el.closest('#configuration-form'))$('#configuration-form button[type=submit]').disabled=JSON.stringify($$('#configuration-form input').map(x=>x.value))===configSnapshot;
+    if(el.closest('#configuration-form')||el.id==='template-name')queueEditorWrite();
     if(el.id==='template-name')$('#configuration-template-name button[type=submit]').disabled=!el.value.trim()||el.value.trim()===(state.journalTemplates[Math.max(0,Number(params.get('template')||1)-1)]?.name||'');
     if(el.type==='range'&&el.closest('.quick-check-slider')){const slider=el.closest('.quick-check-slider');slider.classList.add('is-selected');$('input[type="hidden"]',slider).value='true';$$('.quick-check-slider-ticks button',slider).forEach(button=>button.setAttribute('aria-pressed',String(button.textContent.trim()===el.value)));}
     if(el.dataset.editKey&&editing){state.edits[el.dataset.editKey]=el.textContent;persist();return;}
     updateCounter(el);
-    if(route==='/journals/new'&&el.closest('#screen')){updateJournalSaveState();if(params.get('entry')===null){captureDraft(false);const saved=await persist();setDraftStatus(saved?'작성 내용은 이 브라우저에 자동 보관돼요.':'자동 보관이 중단됐어요.');updateJournalSaveState();}if(!aiEmbed)syncAiJournal();aiEmbedNotifyDraft();}
+    if(route==='/journals/new'&&el.closest('#screen')){await autoJournal();if(!aiEmbed)syncAiJournal();aiEmbedNotifyDraft();}
   });
-  document.addEventListener('change',e=>{if(e.target.id==='ai-chat-files'){aiPendingFiles.push(...Array.from(e.target.files,file=>({name:file.name,type:file.type,url:file.type.startsWith('image/')?URL.createObjectURL(file):''})));e.target.value='';renderAiAttachments();}if(e.target.matches('.timefield input[type="number"]'))syncTimeInput(e.target.closest('.timefield'));if(route==='/journals/new'&&e.target.closest('[data-quick-checks]')){captureDraft();updateJournalSaveState();aiEmbedNotifyDraft();}if(e.target.name==='quick-type-choice')$$('.quick-check-type-card',$('#quick-type-picker')).forEach(card=>card.classList.toggle('is-selected',!!$('input[name="quick-type-choice"]',card)?.checked));});
+  document.addEventListener('change',e=>{if(e.target.id==='ai-chat-files'){aiPendingFiles.push(...Array.from(e.target.files,file=>({name:file.name,type:file.type,url:file.type.startsWith('image/')?URL.createObjectURL(file):''})));e.target.value='';renderAiAttachments();}if(e.target.matches('.timefield input[type="number"]'))syncTimeInput(e.target.closest('.timefield'));if(route==='/journals/new'&&e.target.closest('[data-quick-checks]')){autoJournal();aiEmbedNotifyDraft();}if(e.target.name==='quick-type-choice')$$('.quick-check-type-card',$('#quick-type-picker')).forEach(card=>card.classList.toggle('is-selected',!!$('input[name="quick-type-choice"]',card)?.checked));});
   document.addEventListener('focusin',e=>{if(e.target.matches('.score-question-list textarea'))sizeScoreQuestion(e.target);});
   document.addEventListener('focusout',e=>{if(e.target.matches('.score-question-list textarea'))requestAnimationFrame(()=>{if(e.target.isConnected)sizeScoreQuestion(e.target);});});
   window.addEventListener('resize',()=>{$$('.score-area-panel:not([hidden]) .score-question-list textarea').forEach(sizeScoreQuestion);});
@@ -2676,7 +2760,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     input.value=name;
     if(input.id==='score-template-title'){input.hidden=true;label.hidden=false;edit.hidden=false;done.hidden=true;$('.dropdown-trigger span',label).textContent=name;}
     else {const index=Number(input.id.replace('score-domain-title-',''));const option=$(`[data-action="score-select-domain"][data-index="${index}"] span`);if(option)option.textContent=name;const selected=$('.score-area-mobile-select .dropdown-trigger span');if(index===scoreCurrentDomain&&selected)selected.textContent=name;const row=input.closest('.score-area-mobile-row');if(row){row.classList.remove('is-renaming');$('.score-mobile-rename',row).textContent='수정';}}
-    updateScoreSave();$$('[data-score-status]').forEach(status=>status.textContent=JSON.stringify(scoreDraft)===scoreSnapshot?'':'변경 사항은 저장을 눌러 적용해 주세요.');
+    updateScoreSave();$$('[data-score-status]').forEach(status=>status.textContent=JSON.stringify(scoreDraft)===scoreSnapshot?'':'저장 중…');
   }
   document.addEventListener('focusout',e=>{if(!e.target.matches('#score-template-title, [id^="score-domain-title-"]')||e.relatedTarget?.matches('[data-action="score-title-done"]'))return;finishScoreTitle(e.target);});
   document.addEventListener('keydown',e=>{if(e.target.matches('#score-template-title, [id^="score-domain-title-"]')&&e.key==='Enter'&&!e.isComposing){e.preventDefault();if(e.target.id.startsWith('score-domain-title-'))e.target.blur();else finishScoreTitle(e.target);}});
@@ -2757,7 +2841,18 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if(!aiEmbed)updateAiSplit();
   });
   function scaleReports(){ const viewport=$('.configured-report-viewport');if(!viewport)return;const pages=$('.configured-report-pages'),style=getComputedStyle(viewport),width=viewport.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);const scale=Math.min(1,Math.max(0,width)/794);pages.style.setProperty('--configured-report-scale',scale); }
+  function editorHeading(kind,title){
+    return '<header class="care-editor-head"><a href="#/recipients?tab='+kind+'">← 템플릿 목록</a><h1>'+title+' 템플릿 편집</h1><span role="status" data-auto-status>자동저장</span></header>';
+  }
   function prepareConfiguration(){
+    const page=$('.configuration-page');
+    if(!$('.care-editor-head',page)){
+      $('.page-header',page).outerHTML=editorHeading('journal','일지');
+      $('.configuration-template-card',page).classList.add('care-editor-controls');
+      $('#template-name').placeholder='템플릿 이름';
+      const row=$('.configuration-template-row',page);
+      if(!$('[data-action="toggle-template-name"]',row))row.insertAdjacentHTML('beforeend','<button type="button" class="button secondary" data-action="toggle-template-name" aria-expanded="false" aria-label="템플릿 이름 수정">수정</button>');
+    }
     const common=editingCommonJournal;
     if(common&&!commonJournalDraft){
       const templateIndex=Math.max(0,Number(params.get('template')||1)-1);
@@ -2816,7 +2911,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   function syncTimeInput(time){const button=$('.timefield-period',time),numbers=$$('input[type="number"]',time),hour=numbers[0].value,minute=numbers[1].value;$('input[id$="-period"]',time).value=button.dataset.value;$('input[type="hidden"]',time).value=hour!==''&&minute!==''&&numbers.every(input=>input.checkValidity())?`${button.dataset.value} ${Number(hour)}:${String(Number(minute)).padStart(2,'0')}`:'';$$('[aria-invalid]',time).forEach(input=>input.removeAttribute('aria-invalid'));$('.timefield-error',time).hidden=true;}
   function configurationDirty(){
     if(route!=='/settings/configuration'||!$('#configuration-form'))return false;
-    const labels=$$('#configuration-form input').map(x=>x.value);
+    const labels=$$('#configuration-form input').map(x=>x.value.trim());
     const templateIndex=Math.max(0,Number(params.get('template')||1)-1),nameChanged=$('#template-name').value.trim()!==(state.journalTemplates[templateIndex]?.name||'');
     return nameChanged||(commonJournalDraft?JSON.stringify({...commonJournalDraft,labels})!==commonJournalSnapshot:JSON.stringify(labels)!==configSnapshot);
   }
@@ -2831,9 +2926,9 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const modal=$('#mockup-dialog'),close=$('[data-dialog-close]',modal);close.hidden=false;close.dataset.action='close-dialog';$('.dialog-actions [data-action="close-dialog"]',modal).remove();close.focus();
     $('#mockup-dialog .dialog-actions [data-action="confirm-dialog"]').insertAdjacentHTML('beforebegin','<button type="button" class="button secondary" data-action="discard-and-move">저장하지 않고 나가기</button>');
   }
-  function confirmJournalNavigation(move){
-    const message=params.has('entry')?'저장하지 않으면 변경 내용이 사라져요.':'일지는 저장되지 않지만, 임시저장된 내용은 보관돼요.';
-    confirmNavigation(move,saveJournal,'',message);
+  async function confirmJournalNavigation(move){
+    if(await autoJournal())move();
+    else dialog('저장되지 않은 입력이 있어요','<p>입력을 확인하거나 이번 변경을 취소하고 이동할 수 있어요.</p>','변경 취소 후 이동',move,true);
   }
   async function saveConfigurationForNavigation(){
     const name=$('#template-name').value.trim(),inputs=$$('#configuration-form input'),values=inputs.map(el=>el.value.trim());
@@ -2844,22 +2939,55 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     state.journalTemplates[index].name=name;
     if(labelsChanged){preserveJournalSchemas(index);commonJournalDraft.labels=values;state.journalTemplateConfigs[index]=copy(commonJournalDraft);}
     if(!await persist()){state.journalTemplates[index].name=previous.name;state.journalTemplateConfigs=previous.templates;state.journalSchemaSnapshots=previous.schemas;commonJournalDraft=previous.draft;return false;}
+    configSnapshot=JSON.stringify(values);
+    commonJournalSnapshot=JSON.stringify(commonJournalDraft);
+    const label=$('[data-options="configuration-templates"] span');if(label)label.textContent=name;
     return true;
   }
-  function confirmConfigurationNavigation(move){
-    const index=Math.max(0,Number(params.get('template')||1)-1),labelsChanged=JSON.stringify($$('#configuration-form input').map(el=>el.value))!==configSnapshot;
-    const affected=journalTemplateRecipients(index).filter(item=>!item.labels).length;
-    confirmNavigation(move,saveConfigurationForNavigation,labelsChanged?` 공통 일지 기록을 사용하는 ${affected}명에게 적용되고, 기존 일지는 그대로 남아요.`:'');
+  let editorDelay,editorWrite;
+  function editorStatus(message){const el=$('[data-auto-status]');if(el)el.textContent=message;}
+  function queueEditorWrite(){
+    clearTimeout(editorDelay);
+    if(!configurationDirty()&&!scorePageDirty()){editorStatus('자동저장');return;}
+    editorStatus('저장 중…');
+    editorDelay=setTimeout(flushEditor,350);
   }
-  function confirmScoreNavigation(move){
-    const affected=editingReportTemplateIndex===null?0:reportTemplateRecipients(editingReportTemplateIndex).filter(item=>!item.custom).length;
-    confirmNavigation(move,()=>saveScoring(true),editingCommonReport&&editingReportTemplateIndex!==null?` 공통 기준을 사용하는 ${affected}명의 새 리포트에 적용되고, 기존 리포트는 그대로 남아요.`:'');
+  async function flushEditor(){
+    clearTimeout(editorDelay);
+    if(editorWrite)return editorWrite;
+    const page=$('[data-auto-status]');
+    editorWrite=(async()=>{
+      while(page?.isConnected&&(configurationDirty()||scorePageDirty())){
+        const journal=route==='/settings/configuration';
+        if(journal&&(!$('#template-name').value.trim()||$$('#configuration-form input').some(el=>!el.value.trim()))){
+          editorStatus('이름을 입력해 주세요');return false;
+        }
+        const creating=params.has('new'),snapshot=journal?null:JSON.stringify(scoreDraft);
+        const ok=journal?await saveConfigurationForNavigation():await saveScoring(true);
+        if(!ok){editorStatus('저장되지 않았어요. 입력을 확인해 주세요');return false;}
+        if(!page.isConnected)break;
+        if(!journal&&!creating)scoreSnapshot=snapshot;
+        $$('[data-score-status]').forEach(el=>el.textContent='');
+      }
+      if(page?.isConnected){
+        editorStatus('저장됨');
+        if(aiEmbed&&window.parent!==window)window.parent.postMessage({type:'careit-ai-template-dirty',dirty:false},location.protocol==='file:'?'*':location.origin);
+      }
+      return true;
+    })().finally(()=>{editorWrite=null;});
+    return editorWrite;
   }
+  async function leaveEditor(move){
+    if(await flushEditor())move();
+    else dialog('저장되지 않은 입력이 있어요','<p>입력을 확인하거나 이번 변경을 취소하고 이동할 수 있어요.</p>','변경 취소 후 이동',move,true);
+  }
+  function confirmConfigurationNavigation(move){return leaveEditor(move);}
+  function confirmScoreNavigation(move){return leaveEditor(move);}
   function editorDialog(id,className,title,body){
     closePopups();let el=document.getElementById(id);
     if(!el){el=document.createElement('dialog');el.id=id;document.body.append(el);el.addEventListener('cancel',e=>{e.preventDefault();closeEditorDialog(id);});}
     el.className=className;el.setAttribute('aria-labelledby',id+'-title');
-    el.innerHTML=`<header class="${id==='consent-dialog'?'mockup-consent-header':className.trim().split(/\s+/).at(-1)+'-header'}"><div><h2 id="${id}-title">${title}</h2>${id==='scoring-dialog'?'<p>변경한 기준은 새로 생성하는 리포트부터 적용돼요. 기존 리포트는 바뀌지 않아요.</p>':''}</div><button type="button" class="recipient-form-close" data-action="close-modal" data-modal="${id}" aria-label="닫기" title="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>${body}`;
+    el.innerHTML=`<header class="${id==='consent-dialog'?'mockup-consent-header':className.trim().split(/\s+/).at(-1)+'-header'}"><div><h2 id="${id}-title">${title}</h2>${id==='scoring-dialog'?'<p>변경한 기준은 새로 생성하는 리포트부터 적용돼요. 기존 리포트는 바뀌지 않아요.</p>':''}</div><button type="button" class="recipient-form-close" data-action="close-modal" data-modal="${id}" aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>${body}`;
     if(!el.open)el.showModal();else if(!el.contains(document.activeElement))$('button',el)?.focus();return el;
   }
   function closeEditorDialog(id){
@@ -2868,9 +2996,9 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     if(id==='quick-dialog'){readQuickDraft();dirty=JSON.stringify(quickDraft)!==quickSnapshot;}
     if(id==='scoring-dialog'){readScoreDraft();dirty=JSON.stringify(scoreDraft)!==scoreSnapshot;}
     if(dirty&&id==='quick-dialog'){
-      const index=Math.max(0,Number(params.get('template')||1)-1),affected=journalTemplateRecipients(index).filter(item=>!item.quick).length;
-      const impact=commonJournalDraft?` 공통 퀵체크를 사용하는 ${affected}명에게 적용되고, 기존 일지는 그대로 남아요.`:'';
-      confirmClose(()=>saveQuick(true),()=>modal.close(),impact);
+      if(quickIndex===null)dialog('추가를 취소할까요?','<p>입력 중인 항목을 닫아요.</p>','추가 취소',()=>modal.close(),true);
+      else if(!saveQuickInput())dialog('항목을 확인해 주세요','<p>마지막으로 저장된 내용은 유지돼요.</p>','변경 취소 후 닫기',()=>modal.close(),true);
+      else modal.close();
     }else if(dirty&&id==='scoring-dialog'){
       const affected=editingReportTemplateIndex===null?0:reportTemplateRecipients(editingReportTemplateIndex).filter(item=>!item.custom).length;
       const impact=editingCommonReport&&editingReportTemplateIndex!==null?` 공통 기준을 사용하는 ${affected}명의 새 리포트에 적용되고, 기존 리포트는 그대로 남아요.`:'';
@@ -3095,9 +3223,31 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     render();
     toast('다시 결제를 시연할 수 있어요.');
   }
+  function saveQuickInput(){
+    if(quickIndex===null||!commonJournalDraft||!$('#quick-dialog')?.open)return false;
+    readQuickDraft();
+    const q=copy(quickDraft),choices=q.choices?.map(c=>c.name.trim())||[];
+    if(!q.name.trim()||q.type==='선택형'&&(choices.length<2||choices.includes('')||new Set(choices).size!==choices.length)||
+       q.type==='척도'&&!mockupScaleRange(q.min,q.max).valid||q.type==='텍스트'&&(!Number.isInteger(+q.maxLength)||q.maxLength<1||q.maxLength>2000)){
+      const msg=$('[data-quick-error]');msg.hidden=false;msg.textContent='항목을 모두 올바르게 입력하면 자동으로 저장돼요.';return false;
+    }
+    $('[data-quick-error]').hidden=true;
+    if(JSON.stringify(q)===quickSnapshot)return true;
+    const index=Math.max(0,Number(params.get('template')||1)-1);
+    preserveJournalSchemas(index);commonJournalDraft.quickChecks[quickIndex]=q;
+    state.journalTemplateConfigs[index]=copy(commonJournalDraft);
+    quickSnapshot=JSON.stringify(q);commonJournalSnapshot=JSON.stringify(commonJournalDraft);
+    persist();return true;
+  }
+  document.addEventListener('input',event=>{if(event.target.closest('#quick-edit-form'))saveQuickInput();});
   function openQuickEditor(index=null){
     quickIndex=index;quickDraft=copy(index===null?{name:'',type:'선택형',multiple:false,active:true,choices:[{name:'',active:true},{name:'',active:true}],min:'',max:'',unit:'',maxLength:200}:configurationQuickChecks()[index]);
     drawQuickEditor();readQuickDraft();quickSnapshot=JSON.stringify(quickDraft);
+    const page=$('.configuration-page');
+    $('#quick-dialog').onclose=()=>{
+      if(!page?.isConnected||!commonJournalDraft||configurationDirty())return;
+      prepareConfiguration();
+    };
   }
   function openQuickTypePicker(options=null){
     quickTypeCallback=options?.onSelect||null;
@@ -3122,7 +3272,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const options=`<section class="quick-check-options" aria-label="${escapeHTML(q.name||'새 퀵체크')} 선택 항목"><div class="quick-check-edit-chips" style="--chip-cols:3">${q.choices.map((c,i)=>`<div class="quick-check-edit-chip"><input data-choice-input="${i}" aria-label="선택 항목 ${i+1}" placeholder="항목 이름" value="${escapeHTML(c.name)}"><button class="button danger" type="button" data-action="quick-option-delete" data-index="${i}" ${q.choices.length<=2?'disabled':''} aria-label="${escapeHTML(c.name||`선택 항목 ${i+1}`)} 삭제">${cross}</button></div>`).join('')}<button class="quick-check-add-chip" type="button" data-action="quick-option-add" ${q.choices.length>=6?'disabled':''}>+ 항목 추가</button></div>${q.choices.filter(c=>c.name.trim()).length<2?'<p>선택 항목은 2개 이상 필요해요</p>':''}</section>`;
     const preview=q.type==='선택형'?options:quickPreview(q,99,true).replace(/<legend>[\s\S]*?<\/legend>/,'').replace(/<span class="field-heading">[\s\S]*?<\/span>/,'');
     const settings=q.type==='숫자'?`<div class="quick-check-form-grid">${field('unit','단위 (선택)','text',10)}</div>`:q.type==='척도'?`<div class="quick-check-form-grid">${field('min','최솟값 (기본 1)','number')}${field('max','최댓값 (기본 5, 2~11단계)','number')}<p class="quick-scale-error" id="quick-scale-error" role="alert" hidden>최솟값과 최댓값을 정수로 입력하고, 척도는 2~11단계로 설정해 주세요.</p>${field('scaleStart','낮은 단계 설명 (선택)','text',30)}${field('scaleEnd','높은 단계 설명 (선택)','text',30)}</div>`:'';
-    editorDialog('quick-dialog','configuration-dialog',quickIndex===null?'퀵체크 새로 만들기':'퀵체크 편집',`<div class="configuration-dialog-body"><section class="quick-check-view quick-check-detail"><form class="quick-check-form quick-check-editor-form" id="quick-edit-form" novalidate><fieldset class="quick-check-editor-controls"><div class="quick-check-form-grid">${field('name','섹션 이름','text',30)}<div class="field"><label>입력 방식</label><div class="dropdown"><button class="dropdown-trigger" type="button" data-options="quick-type" aria-label="입력 방식" aria-haspopup="listbox" aria-expanded="false"><span>${q.type==='시간 길이'?'소요 시간':q.type}</span></button></div></div></div>${extra}${settings}<div class="quick-check-preview-slot"><section class="quick-check-preview"><header><h3>일지 미리보기</h3>${q.type==='선택형'?`<span aria-label="선택 항목 개수">${q.choices.length}/6</span>`:q.type==='텍스트'?`<small class="field-limit">0/${q.maxLength||200}자</small>`:''}</header><div class="quick-check-preview-card">${preview}</div>${q.type==='텍스트'?'<p class="quick-check-config-note">텍스트는 200자까지 적어요. 따로 고칠 설정은 없어요</p>':''}</section></div><p class="mockup-quick-help" role="status" data-quick-error hidden></p></fieldset></form><footer class="quick-check-form-actions">${quickIndex!==null?'<button class="button danger" type="button" data-action="quick-delete">삭제</button>':'<button class="button secondary" type="button" data-action="close-modal" data-modal="quick-dialog">취소</button>'}<button class="button primary" type="submit" form="quick-edit-form">${quickIndex===null?'섹션 추가':'저장'}</button></footer></section></div>`);
+    editorDialog('quick-dialog','configuration-dialog',quickIndex===null?'퀵체크 새로 만들기':'퀵체크 편집',`<div class="configuration-dialog-body"><section class="quick-check-view quick-check-detail"><form class="quick-check-form quick-check-editor-form" id="quick-edit-form" novalidate><fieldset class="quick-check-editor-controls"><div class="quick-check-form-grid">${field('name','섹션 이름','text',30)}<div class="field"><label>입력 방식</label><div class="dropdown"><button class="dropdown-trigger" type="button" data-options="quick-type" aria-label="입력 방식" aria-haspopup="listbox" aria-expanded="false"><span>${q.type==='시간 길이'?'소요 시간':q.type}</span></button></div></div></div>${extra}${settings}<div class="quick-check-preview-slot"><section class="quick-check-preview"><header><h3>일지 미리보기</h3>${q.type==='선택형'?`<span aria-label="선택 항목 개수">${q.choices.length}/6</span>`:q.type==='텍스트'?`<small class="field-limit">0/${q.maxLength||200}자</small>`:''}</header><div class="quick-check-preview-card">${preview}</div>${q.type==='텍스트'?'<p class="quick-check-config-note">텍스트는 200자까지 적어요. 따로 고칠 설정은 없어요</p>':''}</section></div><p class="mockup-quick-help" role="status" data-quick-error hidden></p></fieldset></form><footer class="quick-check-form-actions">${quickIndex!==null?'<button class="button danger" type="button" data-action="quick-delete">삭제</button>':'<button class="button secondary" type="button" data-action="close-modal" data-modal="quick-dialog">취소</button>'}${quickIndex===null?'<button class="button primary" type="submit" form="quick-edit-form">섹션 추가</button>':'<button class="button secondary" type="button" data-action="close-modal" data-modal="quick-dialog">닫기</button>'}</footer></section></div>`);
   }
   function quickOptionEditor(index){
     readQuickDraft();const target=$('[data-quick-option-editor]');
@@ -3186,7 +3336,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     scoreCurrentDomain=Math.max(0,Math.min(scoreCurrentDomain,domains.length-1));
     const domainNav=domains.map((d,i)=>`<button type="button" class="score-area-option" data-action="score-select-domain" data-index="${i}" aria-pressed="${i===scoreCurrentDomain}"><span>${escapeHTML(d.name||'이름 없는 영역')}</span><small>${d.questions.length}</small></button>`).join('');
     const panels=domains.map((d,i)=>`<section class="score-area-panel" ${i===scoreCurrentDomain?'':'hidden'} aria-label="${escapeHTML(d.name)} 문항"><header class="score-area-heading"><div><div class="score-title-editor"><label class="sr-only" for="score-domain-title-${i}">${i+1}번째 영역명</label><span class="score-title-input"><input id="score-domain-title-${i}" maxlength="40" value="${escapeHTML(d.name)}" aria-describedby="score-domain-title-${i}-limit"><small class="field-limit" id="score-domain-title-${i}-limit">${d.name.length}/40자</small></span></div><p>문항 ${d.questions.length}개${d.questions.length<5?' · 리포트 생성에는 5개 이상 필요':''}</p></div></header><div class="score-mobile-question-heading"><strong>문항</strong><span>${d.questions.length} / 15</span></div><ol class="score-question-list">${d.questions.map((q,j)=>`<li><span>${j+1}</span><div><label class="sr-only" for="score-question-${i}-${j}">${escapeHTML(d.name)} ${j+1}번 문항</label><textarea id="score-question-${i}-${j}" data-score-question="${i}" maxlength="80" rows="1" aria-describedby="score-question-${i}-${j}-limit">${escapeHTML(q)}</textarea><small class="field-limit score-input-limit" id="score-question-${i}-${j}-limit">${q.length}/80자</small></div><button class="button danger" type="button" data-action="score-delete-question" data-index="${i}" data-question="${j}" aria-label="${escapeHTML(d.name)} ${j+1}번 문항 삭제">삭제</button></li>`).join('')}</ol><button class="score-question-add" type="button" data-action="score-add-question" data-index="${i}" ${d.questions.length>=15?'disabled':''}>+ 문항 추가 (${d.questions.length}/15)</button></section>`).join('');
-    $('.score-editor-page').innerHTML=`<a class="score-editor-back" href="#/recipients?tab=report"><svg class="mobile-back-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span class="desktop-back-chevron" aria-hidden="true">‹</span> 대상·템플릿</a><form id="score-edit-form"><div class="score-editor-heading"><h1>리포트 템플릿 편집</h1></div><section class="score-editor-top card"><div class="score-editor-template"><div class="score-title-editor"><div class="dropdown score-title-text"><button type="button" class="dropdown-trigger" data-options="score-templates" aria-label="편집할 템플릿 고르기" aria-haspopup="listbox" aria-expanded="false"><span>${escapeHTML(scoreDraft.title)}</span></button></div><label class="sr-only" for="score-template-title">템플릿 이름</label><span class="score-title-input"><input id="score-template-title" maxlength="40" value="${escapeHTML(scoreDraft.title)}" aria-describedby="score-template-title-limit" hidden><small class="field-limit" id="score-template-title-limit">${scoreDraft.title.length}/40자</small></span><button type="button" class="button secondary score-title-done" data-action="score-title-done" hidden>완료</button><button type="button" class="button secondary score-title-edit" data-action="score-title-edit" data-target="score-template-title" aria-label="템플릿 이름 수정">수정</button></div></div><div class="score-editor-actions"><button class="button secondary" type="button" data-action="score-reset">초기화</button><button class="button primary" type="submit">저장</button><p class="score-editor-status" role="status" data-score-status></p></div></section><div class="score-editor-workspace card"><aside class="score-area-list"><div class="score-area-list-heading"><h2>영역</h2><span>${domains.length}/5</span></div><div class="score-area-mobile-row"><div class="score-area-mobile-select dropdown"><button type="button" class="dropdown-trigger" data-options="score-domains" aria-label="영역 선택" aria-haspopup="listbox" aria-expanded="false"><span>${escapeHTML(domains[scoreCurrentDomain]?.name||'영역 선택')}</span></button></div><button class="score-mobile-rename" type="button" data-action="score-area-rename">수정</button><button class="button secondary score-area-mobile-reset" type="button" data-action="score-reset">초기화</button></div><div class="score-area-options">${domainNav}</div></aside><div class="score-area-content">${panels||'<p class="score-area-empty">영역이 없어요. 초기화하면 기본 영역을 불러올 수 있어요.</p>'}</div></div><div class="score-mobile-save"><p class="score-editor-status" role="status" data-score-status></p><button class="button primary" type="submit">저장</button></div></form>`;
+    $('.score-editor-page').innerHTML=`${editorHeading('report','리포트')}<form id="score-edit-form"><section class="score-editor-top card care-editor-controls"><div class="score-editor-template"><div class="score-title-editor"><div class="dropdown score-title-text"><button type="button" class="dropdown-trigger" data-options="score-templates" aria-label="편집할 템플릿 고르기" aria-haspopup="listbox" aria-expanded="false"><span>${escapeHTML(scoreDraft.title)}</span></button></div><label class="sr-only" for="score-template-title">템플릿 이름</label><span class="score-title-input"><input id="score-template-title" maxlength="40" value="${escapeHTML(scoreDraft.title)}" aria-describedby="score-template-title-limit" hidden><small class="field-limit" id="score-template-title-limit">${scoreDraft.title.length}/40자</small></span><button type="button" class="button secondary score-title-done" data-action="score-title-done" hidden>완료</button><button type="button" class="button secondary score-title-edit" data-action="score-title-edit" data-target="score-template-title" aria-label="템플릿 이름 수정">수정</button></div></div><div class="score-editor-actions"><button class="button secondary" type="button" data-action="score-reset">초기화</button><button class="button primary" type="submit">저장</button><p class="score-editor-status" role="status" data-score-status></p></div></section><div class="score-editor-workspace card"><aside class="score-area-list"><div class="score-area-list-heading"><h2>영역</h2><span>${domains.length}/5</span></div><div class="score-area-mobile-row"><div class="score-area-mobile-select dropdown"><button type="button" class="dropdown-trigger" data-options="score-domains" aria-label="영역 선택" aria-haspopup="listbox" aria-expanded="false"><span>${escapeHTML(domains[scoreCurrentDomain]?.name||'영역 선택')}</span></button></div><button class="score-mobile-rename" type="button" data-action="score-area-rename">수정</button><button class="button secondary score-area-mobile-reset" type="button" data-action="score-reset">초기화</button></div><div class="score-area-options">${domainNav}</div></aside><div class="score-area-content">${panels||'<p class="score-area-empty">영역이 없어요. 초기화하면 기본 영역을 불러올 수 있어요.</p>'}</div></div><div class="score-mobile-save"><p class="score-editor-status" role="status" data-score-status></p><button class="button primary" type="submit">저장</button></div></form>`;
     placeScoreAreaEditor();
     updateScoreSave();
     $$('.score-area-panel:not([hidden]) .score-question-list textarea').forEach(sizeScoreQuestion);
@@ -3200,7 +3350,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else $('.score-area-heading>div',panel).prepend(editor);
   }
   window.addEventListener('resize',placeScoreAreaEditor);
-  function updateScoreSave(){const form=$('#score-edit-form');if(!form)return;readScoreDraft();$$('button[type="submit"]',form).forEach(button=>button.disabled=JSON.stringify(scoreDraft)===scoreSnapshot);}
+  function updateScoreSave(){const form=$('#score-edit-form');if(!form)return;readScoreDraft();$$('button[type="submit"]',form).forEach(button=>button.disabled=JSON.stringify(scoreDraft)===scoreSnapshot);if(!editorWrite&&route==='/recipients/scoring')queueEditorWrite();}
   async function saveScoring(confirmed=false){
     readScoreDraft();if(!scoreDraft.title.trim()){$$('[data-score-status]').forEach(status=>status.textContent='템플릿 이름을 입력해 주세요.');const input=$('#score-template-title'),editor=input.closest('.score-title-editor');$('.score-title-text',editor).hidden=true;input.hidden=false;$('.score-title-edit',editor).hidden=true;input.focus();return false;}
     const newTemplate=params.has('new');
@@ -3234,7 +3384,13 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     $$('[data-score-status]').forEach(status=>status.textContent='저장했어요. 새 리포트부터 적용돼요.');updateScoreSave();return true;
   }
   function prepareSettings(){
-    const invite=$('#account-invite-url');if(invite){const url=new URL(location.href);url.hash='/invite?code=careit-demo';invite.value=url.href;}
+    const invite=$('#account-invite-url');
+    if(invite){
+      const url=new URL(location.href);url.hash='/invite?code=careit-demo';invite.value=url.href;
+      let link=$('.invite-readable',invite.parentElement);
+      if(!link){link=document.createElement('span');link.className='invite-readable';invite.after(link);}
+      link.textContent=url.href;
+    }
     $$('[data-account-name]').forEach(el=>el.textContent=state.profile.name);
     syncSidebarProfile();
     const plan=$('[data-account-plan]'),activePlan=mockupActivePlan(state,currentDate());if(plan)plan.textContent=activePlan?checkoutPlans[activePlan].name:'무료';
@@ -3306,19 +3462,19 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(action==='discard-and-move')discardAndMove();
     else if(action==='new-quick-check')openQuickEditor();
     else if(action==='edit-quick-check')openQuickEditor(Number(button.dataset.index));
-    else if(action==='quick-toggle'){readQuickDraft();quickDraft.active=!quickDraft.active;drawQuickEditor();}
+    else if(action==='quick-toggle'){readQuickDraft();quickDraft.active=!quickDraft.active;drawQuickEditor();saveQuickInput();}
     else if(action==='quick-option-add'){readQuickDraft();if(quickDraft.choices.length<6){quickDraft.choices.push({name:'',active:true});drawQuickEditor();$(`[data-choice-input="${quickDraft.choices.length-1}"]`)?.focus();}}
-    else if(action==='quick-option-delete'){readQuickDraft();if(quickDraft.choices.length>2){quickDraft.choices.splice(Number(button.dataset.index),1);drawQuickEditor();}}
+    else if(action==='quick-option-delete'){readQuickDraft();if(quickDraft.choices.length>2){quickDraft.choices.splice(Number(button.dataset.index),1);drawQuickEditor();saveQuickInput();}}
     else if(action==='quick-type-cancel')$('#quick-type-picker').close();
     else if(action==='quick-type-save'){const selected=$('input[name="quick-type-choice"]:checked')?.value;$('#quick-type-picker').close();const callback=quickTypeCallback;quickTypeCallback=null;if(callback){if(selected)callback(selected);return true;}if(selected&&selected!==quickDraft.type){const apply=()=>{quickDraft.type=selected;if(selected==='텍스트')quickDraft.maxLength=200;drawQuickEditor();};if(quickIndex!==null)dialog('입력 방식을 바꿀까요?','<p>입력 방식을 바꿔도 이미 쓴 일지의 값은 그대로 남아요. 새로 입력할 때부터 바뀐 방식이 적용돼요.</p>','바꾸기',apply);else apply();}}
     else if(action==='quick-delete'){const index=Math.max(0,Number(params.get('template')||1)-1),affected=journalTemplateRecipients(index).filter(item=>!item.quick).length;dialog('퀵체크를 삭제할까요?',`<p>공통 퀵체크를 사용하는 ${affected}명에게 적용돼요. 이미 저장된 일지는 그대로 남아요.</p>`,'삭제',async()=>{preserveJournalSchemas(index);commonJournalDraft.quickChecks.splice(quickIndex,1);state.journalTemplateConfigs[index]=copy(commonJournalDraft);state.journalTemplates[index].quickChecks=commonJournalDraft.quickChecks.length;if(await persist()){commonJournalSnapshot=JSON.stringify(commonJournalDraft);$('#quick-dialog').close();prepareConfiguration();toast('퀵체크를 삭제했어요.');}},true);}
     else if(action==='quick-option-edit')quickOptionEditor(Number(button.dataset.index));
-    else if(action==='quick-option-toggle'){readQuickDraft();const item=quickDraft.choices[Number(button.dataset.index)];item.active=!item.active;drawQuickEditor();}
+    else if(action==='quick-option-toggle'){readQuickDraft();const item=quickDraft.choices[Number(button.dataset.index)];item.active=!item.active;drawQuickEditor();saveQuickInput();}
     else if(action==='quick-option-cancel')$('[data-quick-option-editor]').replaceChildren();
     else if(action==='quick-option-save'){
       const input=$('#quick-option-name'),name=input.value.trim();if(!name){input.focus();return true;}
       if(quickDraft.choices.some((c,i)=>c.name===name&&String(i)!==button.dataset.index)){input.setCustomValidity('같은 이름의 항목이 있어요.');input.reportValidity();input.addEventListener('input',()=>input.setCustomValidity(''),{once:true});return true;}
-      readQuickDraft();if(button.dataset.index==='')quickDraft.choices.push({name,active:true});else quickDraft.choices[Number(button.dataset.index)].name=name;drawQuickEditor();
+      readQuickDraft();if(button.dataset.index==='')quickDraft.choices.push({name,active:true});else quickDraft.choices[Number(button.dataset.index)].name=name;drawQuickEditor();saveQuickInput();
     }
     else if(action==='scoring')openScoring();
     else if(action==='score-title-edit'){const input=document.getElementById(button.dataset.target),editor=button.closest('.score-title-editor'),label=$('.score-title-text',editor);label.hidden=true;input.hidden=false;button.hidden=true;$('.score-title-done',editor).hidden=false;input.focus();input.select();}
@@ -3326,7 +3482,7 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     else if(action==='score-area-rename'){const row=button.closest('.score-area-mobile-row'),input=$('.score-title-editor input',row);if(!input)return;if(row.classList.contains('is-renaming')){finishScoreTitle(input);return;}row.classList.add('is-renaming');button.textContent='완료';input.focus();input.select();}
     else if(action==='score-select-domain'){readScoreDraft();scoreCurrentDomain=Number(button.dataset.index);drawScoring();$(`[data-action="score-select-domain"][data-index="${scoreCurrentDomain}"]`)?.focus();}
     else if(action==='score-help')button.setAttribute('aria-expanded',button.getAttribute('aria-expanded')!=='true');
-    else if(action==='score-reset')dialog('관찰 문항을 초기화할까요?','<p>영역명과 문항을 기본 템플릿으로 되돌려요. 저장 전까지 기존 기준은 유지돼요.</p>','초기화',()=>{scoreDraft=scoreSeed(scoreTemplateIndex(scoreDraft));drawScoring();});
+    else if(action==='score-reset')dialog('관찰 문항을 초기화할까요?','<p>영역명과 문항을 기본 템플릿으로 되돌려요. 기존 리포트는 유지돼요.</p>','초기화',()=>{scoreDraft=scoreSeed(scoreTemplateIndex(scoreDraft));drawScoring();},true);
     else if(action==='score-add-question'){readScoreDraft();const i=Number(button.dataset.index);scoreDraft.domains[i].questions.push('');drawScoring();$(`#score-question-${i}-${scoreDraft.domains[i].questions.length-1}`).focus();}
     else if(action==='score-delete-question'){readScoreDraft();scoreDraft.domains[Number(button.dataset.index)].questions.splice(Number(button.dataset.question),1);drawScoring();}
     else if(action==='ai-consent'){
@@ -3405,6 +3561,10 @@ function mockupHomeJournalStatus(state, index, today, checks) {
     const tpl=$('#report-document');if(!tpl)return;
     $('.reports-layout').replaceChildren(tpl.content.cloneNode(true));
     const viewport=$('.configured-report-viewport'),wrap=document.createElement('div'),trigger=document.createElement('button');wrap.className='report-mobile-preview-wrap';trigger.type='button';trigger.className='report-mobile-preview-trigger';trigger.dataset.action='report-preview-open';trigger.setAttribute('aria-label','리포트 문서 미리보기 열기');trigger.innerHTML='<span>+ 문서 미리보기</span>';viewport.before(wrap);wrap.append(viewport,trigger);viewport.setAttribute('aria-label','리포트 문서');requestAnimationFrame(scaleReports);
+    for(const button of $$('.configured-report-file-actions button')){
+      const path=button.textContent.trim()==='인쇄'?'M5 9V3h14v6M5 17H2V9h20v8h-3M5 14h14v7H5zM17 11.5h1':'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6';
+      button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>');
+    }
     $('.configured-report-word-hint').textContent='목업의 Word 파일은 텍스트로 저장돼요.';
     const dateRange=report?`${formatDate(report.from)} ~ ${formatDate(report.to)}`:'2026년 8월 28일 ~ 2026년 9월 3일',generated=report?formatDate(report.generated):'2026년 9월 20일',version=report?.version>1?` · 버전 ${report.version}`:'',name=recipient===0?'산책 샘플':state.recipients[recipient].name;
     $('.configured-report-actions p').textContent=`${name} · ${dateRange}`;
@@ -3534,12 +3694,13 @@ function mockupHomeJournalStatus(state, index, today, checks) {
   const tooltip=document.createElement('div');tooltip.className='careit-tooltip';tooltip.setAttribute('role','tooltip');tooltip.id='careit-shared-tooltip';tooltip.hidden=true;document.body.append(tooltip);
   let tooltipOwner=null,tooltipTitle='';
   function hideCareitTooltip(){if(!tooltipOwner)return;const owner=tooltipOwner;if(!owner.hasAttribute('title')&&tooltipTitle)owner.setAttribute('title',tooltipTitle);if(owner.dataset.careitTooltipDescription==='true'){owner.removeAttribute('aria-describedby');delete owner.dataset.careitTooltipDescription;}tooltipOwner=null;tooltipTitle='';tooltip.hidden=true;}
-  function showCareitTooltip(owner){if(!owner||owner.hasAttribute('data-tooltip'))return;if(tooltipOwner===owner)return;hideCareitTooltip();const title=owner.getAttribute('title')?.trim();if(!title)return;tooltipOwner=owner;tooltipTitle=title;owner.removeAttribute('title');if(!owner.hasAttribute('aria-describedby')){owner.setAttribute('aria-describedby',tooltip.id);owner.dataset.careitTooltipDescription='true';}tooltip.textContent=title;const dialog=owner.closest('dialog[open]');(dialog||document.body).append(tooltip);tooltip.hidden=false;const rect=owner.getBoundingClientRect(),box=tooltip.getBoundingClientRect(),gap=8,below=rect.bottom+gap;tooltip.style.left=`${Math.max(8,Math.min(innerWidth-box.width-8,rect.left+(rect.width-box.width)/2))}px`;tooltip.style.top=`${below+box.height<=innerHeight-8?below:Math.max(8,rect.top-box.height-gap)}px`;}
+  function showCareitTooltip(owner){if(!owner||owner.hasAttribute('data-tooltip')||owner.getAttribute('title')==='닫기')return;if(tooltipOwner===owner)return;hideCareitTooltip();const title=owner.getAttribute('title')?.trim();if(!title)return;tooltipOwner=owner;tooltipTitle=title;owner.removeAttribute('title');if(!owner.hasAttribute('aria-describedby')){owner.setAttribute('aria-describedby',tooltip.id);owner.dataset.careitTooltipDescription='true';}tooltip.textContent=title;const dialog=owner.closest('dialog[open]');(dialog||document.body).append(tooltip);tooltip.hidden=false;const rect=owner.getBoundingClientRect(),box=tooltip.getBoundingClientRect(),gap=8,below=rect.bottom+gap;tooltip.style.left=`${Math.max(8,Math.min(innerWidth-box.width-8,rect.left+(rect.width-box.width)/2))}px`;tooltip.style.top=`${rect.top>=box.height+gap+8?rect.top-box.height-gap:below}px`;}
+  document.addEventListener('pointerdown',hideCareitTooltip,true);
   document.addEventListener('pointerover',event=>{const owner=event.target.closest?.('[title]');if(owner)showCareitTooltip(owner);});
   document.addEventListener('pointerout',event=>{if(tooltipOwner&&tooltipOwner.contains(event.target)&&!tooltipOwner.contains(event.relatedTarget)&&!tooltipOwner.contains(document.activeElement))hideCareitTooltip();});
   document.addEventListener('focusin',event=>{const owner=event.target.closest?.('[title]');if(owner)showCareitTooltip(owner);});
   document.addEventListener('focusout',event=>{if(tooltipOwner&&tooltipOwner.contains(event.target)&&!tooltipOwner.contains(event.relatedTarget)&&!tooltipOwner.matches(':hover'))hideCareitTooltip();});
   document.addEventListener('pointerdown',()=>hideCareitTooltip(),true);window.addEventListener('scroll',hideCareitTooltip,true);window.addEventListener('resize',hideCareitTooltip);
-  applyDesign();syncSidebarTheme();render();if(!aiEmbed){setAiDock(!!state.aiPanelOpen);refreshLocalAi();}
+  applyDesign();syncSidebarTheme();render();if(!aiEmbed){restoreDock();if(!phone.matches)refreshLocalAi();}
   notifyAiFrameReady?.();
 })();

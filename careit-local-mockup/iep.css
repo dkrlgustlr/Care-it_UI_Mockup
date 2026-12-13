@@ -329,6 +329,7 @@
 .iew-free-toolbar span { flex:0 1 auto; margin-left:8px; color:var(--muted); font-size:14px; }
 .iew-free-toolbar .button { min-height:36px; padding:6px 12px; }
 .iew-free-toolbar .iew-free-complete { margin-left:auto; }
+.iep-page .button[data-iew-action="reset-template"] { color:var(--muted); }
 .iew-free-table { width:100%; border-collapse:collapse; table-layout:fixed; }
 .iew-free-table :is(td,th) { position:relative; border:1px solid #c2c2c2; padding:0; vertical-align:middle; overflow-wrap:anywhere; white-space:pre-wrap; }
 .iew-free-table .iew-free-heading,.iew-free-table th { background:var(--neutral-soft); }
@@ -479,7 +480,17 @@
 .iep-page .iew-plan-layout .iew-school-support .iew-school-label { padding:10px 6px; }
 .iep-page .iew-plan-layout .iew-school-label .button { white-space:normal; word-break:keep-all; min-width:0; max-width:100%; }
 .iep-page .iew-school-label .button { font-size:12px; padding:5px; height:auto; min-height:30px; white-space:normal; }
-.iep-page .iew-school-label .iew-builder-move { position:static; transform:none; width:24px; background:transparent; }
+.iep-page .iew-school-actions { display:flex; justify-content:center; align-items:center; flex-wrap:nowrap; gap:1px; }
+.iep-page .iew-school-actions :is(.iew-builder-move,.iew-form-edit-control) { display:inline-flex; position:static; align-items:center; justify-content:center; transform:none; flex:none; width:18px; height:22px; min-width:0; min-height:0; padding:0; margin:0; background:transparent; }
+.iep-page .iew-school-actions svg { width:14px; height:14px; }
+@media(hover:hover) and (pointer:fine) {
+  .iep-page .iew-school-label:not(:hover):not(:focus-within) .iew-school-actions { opacity:0; }
+}
+.iep-page .iep-library-picker { flex:0 1 420px; min-width:0; }
+.iep-page .iep-library-picker .dropdown-trigger { width:100%; }
+.iep-page .iep-library-picker span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.iep-page .care-editor-controls [data-iew-action="rename-template"] { flex:none; }
+.iep-page .care-editor-controls:has(.iep-library-picker) { justify-content:flex-start; gap:8px; }
 .iew-levels { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; }
 .iep-page .iew-output-options { flex-wrap:wrap; gap:8px; margin-top:16px; }
 @media print { .iew-output-options { display:none!important; } }
